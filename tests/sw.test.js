@@ -42,6 +42,7 @@ test("offline install bypasses HTTP cache for every app file", async () => {
   assert.ok(files.every((file) => file.cache === "reload"));
   assert.ok(files.some((file) => file.url.endsWith("/casa/index.html")));
   assert.ok(files.some((file) => file.url.endsWith("/casa/app.js")));
+  assert.ok(files.some((file) => file.url.endsWith("/casa/i18n.js")));
 });
 
 test("waiting worker activates only on an explicit update message", async () => {

@@ -3,14 +3,40 @@
 const core = globalThis.CasaCore;
 const STORAGE_KEY = "casa-state-v1";
 const $ = (selector) => document.querySelector(selector);
+const i18n = globalThis.CasaI18n;
+let language = "fr";
+let languageReadError = null;
+try {
+  language = i18n.readLanguage(localStorage);
+} catch (error) {
+  console.error("Impossible de lire la langue enregistrée :", error);
+  languageReadError = error;
+}
+const t = (text, values) => i18n.translate(language, text, values);
+i18n.applyTranslations(document, language);
+$("#language-select").value = language;
 const taskDialog = $("#task-dialog");
 const vacationDialog = $("#vacation-dialog");
-let state = { version: 1, tasks: [], vacations: [] };
+let state = { version: 1, tasks: [], vacations: [], completions: [] };
 let storageBlocked = false;
 let editingId = null;
 let notificationTimeout;
 let renderedDate;
-const dateFormatter = new Intl.DateTimeFormat("fr", { day: "numeric", month: "short", year: "numeric" });
+let calendarDate = core.today();
+let calendarView = "month";
+const dateFormatter = new Intl.DateTimeFormat(language, { day: "numeric", month: "short", year: "numeric" });
+
+$("#language-select").addEventListener("change", (event) => {
+  try {
+    localStorage.setItem(i18n.STORAGE_KEY, event.target.value);
+  } catch (error) {
+    console.error("Impossible de mémoriser la langue :", error);
+    event.target.value = language;
+    notify(t("Impossible de mémoriser la langue. Vérifiez le stockage et les autorisations du navigateur."));
+    return;
+  }
+  location.reload();
+});
 
 function formatDate(date) {
   return dateFormatter.format(new Date(`${date}T12:00:00`));
@@ -27,20 +53,20 @@ try {
   if (saved !== null) state = core.validateState(JSON.parse(saved));
 } catch (error) {
   storageBlocked = true;
-  storageError(error, "Impossible de lire vos données. Aucune donnée ne sera écrasée. Vérifiez que le stockage du navigateur est autorisé ; si le problème persiste, conservez les données du site avant toute réinitialisation.");
+  storageError(error, t("Impossible de lire vos données. Aucune donnée ne sera écrasée. Vérifiez que le stockage du navigateur est autorisé ; si le problème persiste, conservez les données du site avant toute réinitialisation."));
 }
 
 function save(next, { replaceBlocked = false } = {}) {
   if (storageBlocked && !replaceBlocked) {
-    notify("Enregistrement bloqué : le stockage de cet appareil est inaccessible ou illisible.");
+    notify(t("Enregistrement bloqué : le stockage de cet appareil est inaccessible ou illisible."));
     return false;
   }
   try {
     next = core.validateState(next);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch (error) {
-    storageError(error, "Modification non enregistrée. Le stockage est peut-être plein ou désactivé. Vos données précédentes sont conservées.");
-    notify("Modification non enregistrée. Vérifiez le stockage disponible et les autorisations du navigateur.");
+    storageError(error, t("Modification non enregistrée. Le stockage est peut-être plein ou désactivé. Vos données précédentes sont conservées."));
+    notify(t("Modification non enregistrée. Vérifiez le stockage disponible et les autorisations du navigateur."));
     return false;
   }
   state = next;
@@ -81,14 +107,14 @@ function actionButton(text, className, action, label) {
 
 function frequencyLabel(task) {
   const unit = task.frequencyUnit ?? "days";
-  if (unit === "months") return task.frequency === 1 ? "Chaque mois" : `Tous les ${task.frequency} mois`;
-  if (unit === "weeks") return task.frequency === 1 ? "Chaque semaine" : `Toutes les ${task.frequency} semaines`;
-  return task.frequency === 1 ? "Chaque jour" : `Tous les ${task.frequency} jours`;
+  if (unit === "months") return task.frequency === 1 ? t("Chaque mois") : t("Tous les {count} mois", { count: task.frequency });
+  if (unit === "weeks") return task.frequency === 1 ? t("Chaque semaine") : t("Toutes les {count} semaines", { count: task.frequency });
+  return task.frequency === 1 ? t("Chaque jour") : t("Tous les {count} jours", { count: task.frequency });
 }
 
 function showView(focus = false) {
   const requested = location.hash.slice(1);
-  const view = ["maison", "absences", "donnees"].includes(requested) ? requested : "maison";
+  const view = ["maison", "calendrier", "absences", "donnees"].includes(requested) ? requested : "maison";
   for (const section of document.querySelectorAll("[data-view]")) {
     section.hidden = section.dataset.view !== view;
   }
@@ -104,12 +130,90 @@ function showView(focus = false) {
 
 window.addEventListener("hashchange", () => showView(true));
 
+function selectCalendarDate(date, focus = false) {
+  calendarDate = date;
+  renderCalendar();
+  if (focus) $(`#calendar-days [data-date="${date}"]`).focus({ preventScroll: true });
+}
+
+function renderCalendar() {
+  const days = core.calendarDays(calendarDate, calendarView);
+  const date = core.today();
+  const monthFormatter = new Intl.DateTimeFormat(language, { month: "long", year: "numeric" });
+  const fullDateFormatter = new Intl.DateTimeFormat(language, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  $("#calendar-period").textContent = calendarView === "month"
+    ? monthFormatter.format(new Date(`${calendarDate}T12:00:00`))
+    : t("Du {start} au {end}", { start: formatDate(days[0]), end: formatDate(days.at(-1)) });
+  $("#calendar-previous").setAttribute("aria-label", t(calendarView === "month" ? "Mois précédent" : "Semaine précédente"));
+  $("#calendar-next").setAttribute("aria-label", t(calendarView === "month" ? "Mois suivant" : "Semaine suivante"));
+  const weekdays = $("#calendar-weekdays");
+  weekdays.replaceChildren();
+  const weekdayFormatter = new Intl.DateTimeFormat(language, { weekday: "short" });
+  for (const day of core.calendarDays(date, "week")) {
+    weekdays.append(makeElement("span", "", weekdayFormatter.format(new Date(`${day}T12:00:00`))));
+  }
+  const counts = new Map();
+  for (const entry of state.completions) counts.set(entry.date, (counts.get(entry.date) ?? 0) + 1);
+  const grid = $("#calendar-days");
+  grid.replaceChildren();
+  for (const day of days) {
+    const count = counts.get(day) ?? 0;
+    const summary = count ? t(count === 1 ? "{count} tâche réalisée" : "{count} tâches réalisées", { count }) : t("Aucune tâche réalisée ce jour-là.");
+    const button = actionButton("", "calendar-day", () => selectCalendarDate(day, true),
+      `${fullDateFormatter.format(new Date(`${day}T12:00:00`))} · ${summary}`);
+    button.dataset.date = day;
+    button.setAttribute("aria-pressed", String(day === calendarDate));
+    if (day === date) button.setAttribute("aria-current", "date");
+    button.tabIndex = day === calendarDate ? 0 : -1;
+    button.classList.toggle("other-month", calendarView === "month" && day.slice(0, 7) !== calendarDate.slice(0, 7));
+    button.classList.toggle("has-completions", count > 0);
+    button.append(makeElement("span", "calendar-day-number", String(Number(day.slice(-2)))));
+    if (count) {
+      const badge = makeElement("span", "calendar-day-count", String(count));
+      badge.setAttribute("aria-hidden", "true");
+      button.append(badge);
+    }
+    button.addEventListener("keydown", (event) => {
+      const offsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+      if (!Object.hasOwn(offsets, event.key) && !["Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const target = Object.hasOwn(offsets, event.key) ? core.addDays(day, offsets[event.key])
+        : core.calendarDays(day, "week")[event.key === "Home" ? 0 : 6];
+      selectCalendarDate(target, true);
+    });
+    grid.append(button);
+  }
+  $("#calendar-day-title").textContent = fullDateFormatter.format(new Date(`${calendarDate}T12:00:00`));
+  const entries = state.completions.filter((entry) => entry.date === calendarDate)
+    .sort((a, b) => a.room.localeCompare(b.room, language) || a.name.localeCompare(b.name, language));
+  $("#calendar-day-summary").textContent = entries.length
+    ? `${t(entries.length === 1 ? "{count} tâche réalisée" : "{count} tâches réalisées", { count: entries.length })} · ${t("Durée estimée : {count} min", { count: entries.reduce((total, entry) => total + entry.durationMinutes, 0) })}`
+    : t("Aucune tâche réalisée ce jour-là.");
+  const list = $("#calendar-completions");
+  list.replaceChildren();
+  for (const entry of entries) {
+    const item = makeElement("li", "completion card");
+    item.append(makeElement("span", "room-label", entry.room), makeElement("h3", "", entry.name));
+    item.append(makeElement("p", "task-duration", t("Durée estimée : {count} min", { count: entry.durationMinutes })));
+    item.append(makeElement("p", "hint", frequencyLabel(entry)));
+    list.append(item);
+  }
+}
+
+$("#calendar-view").addEventListener("change", (event) => {
+  calendarView = event.target.value;
+  renderCalendar();
+});
+$("#calendar-previous").addEventListener("click", () => selectCalendarDate(core.moveCalendar(calendarDate, calendarView, -1)));
+$("#calendar-next").addEventListener("click", () => selectCalendarDate(core.moveCalendar(calendarDate, calendarView, 1)));
+$("#calendar-today").addEventListener("click", () => selectCalendarDate(core.today()));
+
 function render() {
   const date = core.today();
   renderedDate = date;
   const away = state.vacations.some((vacation) => core.isAway(vacation, date));
   $("#home-away-status").hidden = !away;
-  $("#today-label").textContent = new Intl.DateTimeFormat("fr", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+  $("#today-label").textContent = new Intl.DateTimeFormat(language, { weekday: "long", day: "numeric", month: "long" }).format(new Date());
   $("#task-last-done").max = date;
   const tasks = state.tasks.map((task) => ({ task, ...core.taskStatus(task, date, state.vacations) }));
   const due = tasks.filter((task) => task.due).length;
@@ -119,35 +223,35 @@ function render() {
   const minutes = core.dailyMinutes(state.tasks, date, state.vacations);
   const hours = Math.floor(minutes / 60);
   $("#stat-duration").textContent = hours ? `${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ""}` : `${minutes} min`;
-  $("#duration-context").textContent = away ? "Suivi en pause pendant l’absence." : "Restantes aujourd’hui · toutes les pièces, indépendamment des filtres.";
+  $("#duration-context").textContent = t(away ? "Suivi en pause pendant l’absence." : "Restantes aujourd’hui · toutes les pièces, indépendamment des filtres.");
   $("#vacation-status").textContent = away
-    ? "Mode vacances activé. Les compteurs sont en pause. Profitez, la maison peut attendre."
-    : "Les jours d’absence ne comptent pas dans vos fréquences.";
+    ? t("Mode vacances activé. Les compteurs sont en pause. Profitez, la maison peut attendre.")
+    : t("Les jours d’absence ne comptent pas dans vos fréquences.");
   $(".vacation").classList.toggle("is-away", away);
-  $("#toggle-vacation").textContent = away ? "Je suis de retour" : "Je pars aujourd’hui";
+  $("#toggle-vacation").textContent = t(away ? "Je suis de retour" : "Je pars aujourd’hui");
   $("#vacation-count").textContent = `(${state.vacations.length})`;
   const vacationList = $("#vacation-list");
   vacationList.replaceChildren();
-  if (!state.vacations.length) vacationList.append(makeElement("li", "hint", "Aucune absence pour le moment."));
+  if (!state.vacations.length) vacationList.append(makeElement("li", "hint", t("Aucune absence pour le moment.")));
   for (const vacation of [...state.vacations].sort((a, b) => b.start.localeCompare(a.start))) {
     const row = makeElement("li");
     const text = vacation.end === null
-      ? `Depuis le ${formatDate(vacation.start)} · jusqu’à votre retour`
+      ? t("Depuis le {date} · jusqu’à votre retour", { date: formatDate(vacation.start) })
       : `${formatDate(vacation.start)} → ${formatDate(vacation.end)}`;
-    const status = core.isAway(vacation, date) ? "En cours" : vacation.start > date ? "À venir" : "Terminée";
+    const status = t(core.isAway(vacation, date) ? "En cours" : vacation.start > date ? "À venir" : "Terminée");
     row.append(makeElement("span", "", `${text} · ${status}`));
-    row.append(actionButton("Supprimer", "text-button danger", () => {
-      if (confirm("Supprimer cette absence ? Les jours correspondants compteront à nouveau dans les tâches.")) {
-        if (save({ ...state, vacations: state.vacations.filter((item) => item.id !== vacation.id) })) notify("Absence supprimée.");
+    row.append(actionButton(t("Supprimer"), "text-button danger", () => {
+      if (confirm(t("Supprimer cette absence ? Les jours correspondants compteront à nouveau dans les tâches."))) {
+        if (save({ ...state, vacations: state.vacations.filter((item) => item.id !== vacation.id) })) notify(t("Absence supprimée."));
       }
-    }, `Supprimer l’absence du ${formatDate(vacation.start)}`));
+    }, t("Supprimer l’absence du {date}", { date: formatDate(vacation.start) })));
     vacationList.append(row);
   }
 
   const roomFilter = $("#room-filter");
   const selectedRoom = roomFilter.value;
-  const rooms = [...new Set(state.tasks.map((task) => task.room))].sort((a, b) => a.localeCompare(b, "fr"));
-  roomFilter.replaceChildren(new Option("Toutes les pièces", ""));
+  const rooms = [...new Set(state.tasks.map((task) => task.room))].sort((a, b) => a.localeCompare(b, language));
+  roomFilter.replaceChildren(new Option(t("Toutes les pièces"), ""));
   $("#room-suggestions").replaceChildren();
   for (const room of rooms) {
     roomFilter.add(new Option(room, room));
@@ -158,26 +262,26 @@ function render() {
   const filtered = tasks.filter(({ task, due: taskDue }) =>
     (!roomFilter.value || task.room === roomFilter.value) &&
     (statusFilter === "all" || (statusFilter === "due" ? taskDue : !taskDue))
-  ).sort((a, b) => Number(b.due) - Number(a.due) || a.task.room.localeCompare(b.task.room, "fr") || a.task.name.localeCompare(b.task.name, "fr"));
+  ).sort((a, b) => Number(b.due) - Number(a.due) || a.task.room.localeCompare(b.task.room, language) || a.task.name.localeCompare(b.task.name, language));
   const taskList = $("#task-list");
   taskList.replaceChildren();
   for (const { task, due: taskDue, elapsed, remaining } of filtered) {
     const card = makeElement("article", "task card");
     const top = makeElement("div", "section-heading");
     top.append(makeElement("span", "room-label", task.room));
-    top.append(actionButton("Modifier", "text-button", () => openTask(task), `Modifier ${task.name}, ${task.room}`));
+    top.append(actionButton(t("Modifier"), "text-button", () => openTask(task), t("Modifier {name}, {room}", { name: task.name, room: task.room })));
     card.append(top, makeElement("h3", "", task.name));
     const skipped = task.lastSkipped && (task.lastDone === null || task.lastSkipped > task.lastDone);
-    const badge = skipped && !taskDue ? "Occurrence ignorée" : elapsed === null ? "À commencer" : taskDue ? "À faire" : "À jour";
+    const badge = t(skipped && !taskDue ? "Occurrence ignorée" : elapsed === null ? "À commencer" : taskDue ? "À faire" : "À jour");
     card.append(makeElement("span", `task-status ${taskDue ? "due" : "ok"}`, badge));
-    const lastDone = task.lastDone === null ? "Pas encore effectuée" : `Dernier ménage : ${formatDate(task.lastDone)}`;
+    const lastDone = task.lastDone === null ? t("Pas encore effectuée") : t("Dernier ménage : {date}", { date: formatDate(task.lastDone) });
     card.append(makeElement("p", "last-done", lastDone));
-    card.append(makeElement("p", "task-duration", `Durée estimée : ${task.durationMinutes} min`));
-    if (skipped) card.append(makeElement("p", "hint", `Dernière occurrence ignorée : ${formatDate(task.lastSkipped)}`));
+    card.append(makeElement("p", "task-duration", t("Durée estimée : {count} min", { count: task.durationMinutes })));
+    if (skipped) card.append(makeElement("p", "hint", t("Dernière occurrence ignorée : {date}", { date: formatDate(task.lastSkipped) })));
     const frequency = frequencyLabel(task);
     const schedule = elapsed === null ? frequency
-      : taskDue ? `${frequency} · ${elapsed} jour${elapsed > 1 ? "s" : ""} de présence écoulé${elapsed > 1 ? "s" : ""}`
-        : `${frequency} · dans ${remaining} jour${remaining > 1 ? "s" : ""} de présence`;
+      : taskDue ? `${frequency} · ${t(elapsed > 1 ? "{count} jours de présence écoulés" : "{count} jour de présence écoulé", { count: elapsed })}`
+        : `${frequency} · ${t(remaining > 1 ? "dans {count} jours de présence" : "dans {count} jour de présence", { count: remaining })}`;
     card.append(makeElement("p", "hint", schedule));
     const progress = makeElement("div", "progress");
     const fill = makeElement("span");
@@ -186,48 +290,49 @@ function render() {
     progress.classList.toggle("due", taskDue);
     card.append(progress);
     const completedToday = task.lastDone === date;
-    const complete = actionButton(away ? "En pause pendant l’absence" : completedToday ? "Fait aujourd’hui ✓" : "C’est fait ✓", "complete-button", () => {
+    const complete = actionButton(t(away ? "En pause pendant l’absence" : completedToday ? "Fait aujourd’hui ✓" : "C’est fait ✓"), "complete-button", () => {
       const completionDate = core.today();
       if (state.vacations.some((vacation) => core.isAway(vacation, completionDate))) {
         render();
-        notify("Terminez votre absence avant de valider le ménage.");
+        notify(t("Terminez votre absence avant de valider le ménage."));
         return;
       }
-      if (save({ ...state, tasks: state.tasks.map((item) => item.id === task.id ? { ...item, lastDone: completionDate, lastSkipped: null } : item) })) {
-        notify(`${task.name} : c’est noté !`);
+      if (save(core.completeTask(state, task.id, completionDate))) {
+        notify(t("{name} : c’est noté !", { name: task.name }));
       }
-    }, `Marquer comme fait : ${task.name}, ${task.room}`);
+    }, t("Marquer comme fait : {name}, {room}", { name: task.name, room: task.room }));
     complete.disabled = away || completedToday;
     card.append(complete);
     if (taskDue) {
-      const skip = actionButton("Ignorer cette fois", "text-button skip-button", () => {
+      const skip = actionButton(t("Ignorer cette fois"), "text-button skip-button", () => {
         const skipDate = core.today();
         const current = state.tasks.find((item) => item.id === task.id);
         if (!current || state.vacations.some((vacation) => core.isAway(vacation, skipDate)) ||
             !core.taskStatus(current, skipDate, state.vacations).due) {
           render();
-          notify("Cette tâche ne peut pas être ignorée : elle n’est plus à faire ou le suivi est en pause.");
+          notify(t("Cette tâche ne peut pas être ignorée : elle n’est plus à faire ou le suivi est en pause."));
           return;
         }
         if (save({ ...state, tasks: state.tasks.map((item) => item.id === task.id ? { ...item, lastSkipped: skipDate } : item) })) {
-          notify(`${task.name} : occurrence ignorée. Le délai habituel redémarre aujourd’hui, sans enregistrer de ménage.`);
+          notify(t("{name} : occurrence ignorée. Le délai habituel redémarre aujourd’hui, sans enregistrer de ménage.", { name: task.name }));
         }
-      }, `Ignorer cette fois : ${task.name}, ${task.room}`);
+      }, t("Ignorer cette fois : {name}, {room}", { name: task.name, room: task.room }));
       skip.disabled = away;
       card.append(skip);
     } else if (skipped) {
-      card.append(actionButton("Rétablir cette occurrence", "text-button skip-button", () => {
+      card.append(actionButton(t("Rétablir cette occurrence"), "text-button skip-button", () => {
         if (save({ ...state, tasks: state.tasks.map((item) => item.id === task.id ? { ...item, lastSkipped: null } : item) })) {
-          notify(`${task.name} : occurrence rétablie.`);
+          notify(t("{name} : occurrence rétablie.", { name: task.name }));
         }
-      }, `Rétablir cette occurrence : ${task.name}, ${task.room}`));
+      }, t("Rétablir cette occurrence : {name}, {room}", { name: task.name, room: task.room })));
     }
     taskList.append(card);
   }
   $("#empty-state").hidden = filtered.length !== 0;
-  $("#empty-title").textContent = state.tasks.length ? "Rien à afficher ici." : "Bienvenue chez vous.";
-  $("#empty-text").textContent = state.tasks.length ? "Essayez un autre filtre, ou profitez de votre maison." : "Ajoutez votre première tâche ou démarrez avec quelques idées modifiables.";
+  $("#empty-title").textContent = t(state.tasks.length ? "Rien à afficher ici." : "Bienvenue chez vous.");
+  $("#empty-text").textContent = t(state.tasks.length ? "Essayez un autre filtre, ou profitez de votre maison." : "Ajoutez votre première tâche ou démarrez avec quelques idées modifiables.");
   $("#add-examples").hidden = state.tasks.length !== 0;
+  renderCalendar();
 }
 
 const frequencyOptions = {
@@ -255,7 +360,7 @@ function updateFrequencyControls() {
   $("#frequency-adjustment").hidden = !variable;
   input.disabled = !variable;
   input.max = core.FREQUENCY_LIMITS[frequencyUnit];
-  $("#frequency-quantity-label").textContent = `Nombre de ${{ days: "jours", weeks: "semaines", months: "mois" }[frequencyUnit]}`;
+  $("#frequency-quantity-label").textContent = t({ days: "Nombre de jours", weeks: "Nombre de semaines", months: "Nombre de mois" }[frequencyUnit]);
   const valid = Number.isInteger(frequency) && frequency >= 1 && frequency <= Number(input.max);
   $("#frequency-decrease").disabled = !valid || frequency <= 1;
   $("#frequency-increase").disabled = !valid || frequency >= Number(input.max);
@@ -279,7 +384,7 @@ function openTask(task = null) {
   editingId = task?.id ?? null;
   $("#task-form").reset();
   $("#task-dialog .form-feedback").hidden = true;
-  $("#task-dialog-title").textContent = task ? "Modifier la tâche" : "Nouvelle tâche";
+  $("#task-dialog-title").textContent = t(task ? "Modifier la tâche" : "Nouvelle tâche");
   $("#task-name").value = task?.name ?? "";
   $("#task-room").value = task?.room ?? "";
   const unit = task?.frequencyUnit ?? "days";
@@ -303,52 +408,51 @@ $("#task-form").addEventListener("submit", (event) => {
   const name = $("#task-name").value.trim();
   const room = $("#task-room").value.trim();
   if (!name || !room) {
-    notify("Renseignez un nom de tâche et une pièce.");
+    notify(t("Renseignez un nom de tâche et une pièce."));
     return;
   }
   const lastDone = $("#task-last-done").value || null;
   if (lastDone !== null && lastDone > core.today()) {
-    notify("Le dernier ménage ne peut pas être dans le futur.");
+    notify(t("Le dernier ménage ne peut pas être dans le futur."));
     return;
   }
   const previous = state.tasks.find((item) => item.id === editingId);
   const { frequency, frequencyUnit } = selectedFrequency();
   if (!Number.isInteger(frequency) || frequency < 1 || frequency > core.FREQUENCY_LIMITS[frequencyUnit]) {
-    notify("Indiquez une quantité entière dans les limites affichées pour cette fréquence.");
+    notify(t("Indiquez une quantité entière dans les limites affichées pour cette fréquence."));
     return;
   }
   const durationMinutes = Number($("#task-duration").value);
   if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440) {
-    notify("Indiquez une durée entière entre 1 et 1440 minutes.");
+    notify(t("Indiquez une durée entière entre 1 et 1440 minutes."));
     return;
   }
   const task = {
     id: editingId ?? crypto.randomUUID(), name, room, frequency, frequencyUnit,
     lastDone, durationMinutes, lastSkipped: previous?.lastSkipped ?? null,
   };
-  const tasks = editingId ? state.tasks.map((item) => item.id === editingId ? task : item) : [...state.tasks, task];
-  if (save({ ...state, tasks })) {
+  if (save(core.saveTask(state, task))) {
     taskDialog.close();
     location.hash = "maison";
-    notify("Tâche enregistrée.");
+    notify(t("Tâche enregistrée."));
   }
 });
 
 $("#delete-task").addEventListener("click", () => {
-  if (confirm("Supprimer cette tâche et sa date de dernier ménage ?") &&
+  if (confirm(t("Supprimer cette tâche ? Ses réalisations resteront dans le calendrier.")) &&
       save({ ...state, tasks: state.tasks.filter((task) => task.id !== editingId) })) {
     taskDialog.close();
-    notify("Tâche supprimée.");
+    notify(t("Tâche supprimée."));
   }
 });
 
 $("#toggle-vacation").addEventListener("click", () => {
   const date = core.today();
   const away = state.vacations.some((vacation) => core.isAway(vacation, date));
-  if (away && !confirm("Reprendre le suivi aujourd’hui ? Toutes les absences en cours se termineront aujourd’hui. Les absences futures restent programmées.")) return;
+  if (away && !confirm(t("Reprendre le suivi aujourd’hui ? Toutes les absences en cours se termineront aujourd’hui. Les absences futures restent programmées."))) return;
   const vacations = away ? core.returnToday(state.vacations, date)
     : [...state.vacations, { id: crypto.randomUUID(), start: date, end: null }];
-  if (save({ ...state, vacations })) notify(away ? "Bon retour ! Les compteurs reprennent." : "Bonnes vacances ! Les compteurs sont en pause.");
+  if (save({ ...state, vacations })) notify(t(away ? "Bon retour ! Les compteurs reprennent." : "Bonnes vacances ! Les compteurs sont en pause."));
 });
 
 $("#plan-vacation").addEventListener("click", () => {
@@ -369,14 +473,14 @@ $("#vacation-form").addEventListener("submit", (event) => {
   const start = $("#vacation-start").value;
   const end = $("#vacation-end").value;
   if (end <= start) {
-    $("#vacation-end").setCustomValidity("Le retour doit être après le départ.");
+    $("#vacation-end").setCustomValidity(t("Le retour doit être après le départ."));
     $("#vacation-end").reportValidity();
     return;
   }
   const vacation = { id: crypto.randomUUID(), start, end };
   if (save({ ...state, vacations: [...state.vacations, vacation] })) {
     vacationDialog.close();
-    notify("Absence enregistrée. La pause et la reprise seront automatiques.");
+    notify(t("Absence enregistrée. La pause et la reprise seront automatiques."));
   }
 });
 document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
@@ -388,8 +492,8 @@ $("#add-examples").addEventListener("click", () => {
     ["Nettoyer le plan de travail", "Cuisine", 1],
     ["Nettoyer les sanitaires", "Salle de bain", 7],
     ["Changer les draps", "Chambre", 14],
-  ].map(([name, room, frequency]) => ({ id: crypto.randomUUID(), name, room, frequency, lastDone: null }));
-  if (save({ ...state, tasks: [...state.tasks, ...examples] })) notify("Quelques idées ajoutées. Adaptez-les à votre maison.");
+  ].map(([name, room, frequency]) => ({ id: crypto.randomUUID(), name: t(name), room: t(room), frequency, lastDone: null }));
+  if (save({ ...state, tasks: [...state.tasks, ...examples] })) notify(t("Quelques idées ajoutées. Adaptez-les à votre maison."));
 });
 
 function backupFeedback(text, error = false) {
@@ -401,18 +505,18 @@ function backupFeedback(text, error = false) {
 
 $("#export-backup").addEventListener("click", async () => {
   if (storageBlocked) {
-    backupFeedback("Sauvegarde impossible : les données locales sont illisibles ou inaccessibles. Aucune copie vide ne sera créée à leur place.", true);
+    backupFeedback(t("Sauvegarde impossible : les données locales sont illisibles ou inaccessibles. Aucune copie vide ne sera créée à leur place."), true);
     return;
   }
   const button = $("#export-backup");
   button.disabled = true;
   try {
     const now = new Date();
-    const filename = `casa-sauvegarde-${now.toISOString().replace(/[:.]/g, "-")}.json`;
+    const filename = `casa-${language === "es-ES" ? "copia" : "sauvegarde"}-${now.toISOString().replace(/[:.]/g, "-")}.json`;
     const file = new File([core.serializeBackup(state, now)], filename, { type: "application/json" });
     if (typeof navigator.share === "function" && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
       await navigator.share({ files: [file] });
-      backupFeedback("Fichier transmis au menu de partage. Vérifiez qu’il a bien été enregistré dans Fichiers / iCloud Drive : Casa ne peut pas le vérifier.");
+      backupFeedback(t("Fichier transmis au menu de partage. Vérifiez qu’il a bien été enregistré dans Fichiers / iCloud Drive : Casa ne peut pas le vérifier."));
     } else {
       const url = URL.createObjectURL(file);
       try {
@@ -422,7 +526,7 @@ $("#export-backup").addEventListener("click", async () => {
         document.body.append(link);
         link.click();
         link.remove();
-        backupFeedback("Téléchargement demandé. Vérifiez le fichier JSON dans Téléchargements ou Fichiers, puis conservez-le dans iCloud Drive si souhaité.");
+        backupFeedback(t("Téléchargement demandé. Vérifiez le fichier JSON dans Téléchargements ou Fichiers, puis conservez-le dans iCloud Drive si souhaité."));
       } finally {
         // Safari may still be consuming the file after the click returns.
         setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -430,10 +534,10 @@ $("#export-backup").addEventListener("click", async () => {
     }
   } catch (error) {
     if (error.name === "AbortError") {
-      backupFeedback("Partage annulé. Aucun enregistrement de fichier n’a été confirmé.");
+      backupFeedback(t("Partage annulé. Aucun enregistrement de fichier n’a été confirmé."));
     } else {
       console.error("Impossible de créer ou de partager la sauvegarde :", error);
-      backupFeedback("Sauvegarde non effectuée. Réessayez et vérifiez les autorisations de téléchargement ou de partage du navigateur.", true);
+      backupFeedback(t("Sauvegarde non effectuée. Réessayez et vérifiez les autorisations de téléchargement ou de partage du navigateur."), true);
     }
   } finally {
     button.disabled = false;
@@ -452,23 +556,25 @@ $("#backup-file").addEventListener("change", async () => {
   try {
     if (file.size > 10 * 1024 * 1024) throw new Error("La sauvegarde dépasse la limite de 10 Mo.");
     const backup = core.parseBackup(await file.text());
-    const exportedAt = new Intl.DateTimeFormat("fr", { dateStyle: "medium", timeStyle: "short" }).format(new Date(backup.exportedAt));
-    const confirmed = confirm(`Restaurer la sauvegarde du ${exportedAt} (${backup.data.tasks.length} tâche(s), ${backup.data.vacations.length} absence(s)) ?\n\nToutes les données actuelles de Casa sur cet appareil seront remplacées, même si elles sont illisibles. Conservez d’abord une copie de vos données actuelles si nécessaire. Cette action n’est pas une fusion.`);
+    const exportedAt = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(backup.exportedAt));
+    const confirmed = confirm(t("Restaurer la sauvegarde du {date} ({tasks} tâche(s), {vacations} absence(s), {completions} réalisation(s)) ?\n\nToutes les données actuelles de Casa sur cet appareil, y compris l’historique du calendrier, seront remplacées, même si elles sont illisibles. Conservez d’abord une copie de vos données actuelles si nécessaire. Cette action n’est pas une fusion.", {
+      date: exportedAt, tasks: backup.data.tasks.length, vacations: backup.data.vacations.length, completions: backup.data.completions.length,
+    }));
     if (!confirmed) {
-      backupFeedback("Restauration annulée. Les données actuelles sont conservées.");
+      backupFeedback(t("Restauration annulée. Les données actuelles sont conservées."));
       return;
     }
     if (save(backup.data, { replaceBlocked: true })) {
       $("#room-filter").value = "";
       $("#status-filter").value = "all";
       render();
-      backupFeedback("Sauvegarde restaurée et enregistrée sur cet appareil. Vos tâches et absences sont à nouveau disponibles, même hors ligne.");
+      backupFeedback(t("Sauvegarde restaurée et enregistrée sur cet appareil. Vos tâches et absences sont à nouveau disponibles, même hors ligne."));
     } else {
-      backupFeedback("Restauration non enregistrée. Les données précédentes n’ont pas été remplacées. Vérifiez l’espace disponible et les autorisations de stockage.", true);
+      backupFeedback(t("Restauration non enregistrée. Les données précédentes n’ont pas été remplacées. Vérifiez l’espace disponible et les autorisations de stockage."), true);
     }
   } catch (error) {
     console.error("Impossible de restaurer la sauvegarde :", error);
-    backupFeedback("Fichier illisible, trop volumineux (10 Mo maximum) ou sauvegarde Casa invalide / incompatible. Aucune donnée n’a été remplacée.", true);
+    backupFeedback(t("Fichier illisible, trop volumineux (10 Mo maximum) ou sauvegarde Casa invalide / incompatible. Aucune donnée n’a été remplacée."), true);
   } finally {
     button.disabled = false;
     $("#backup-file").value = "";
@@ -481,21 +587,21 @@ async function updateStoragePersistence(request = false) {
   const storage = navigator.storage;
   button.disabled = true;
   if (!storage || typeof storage.persisted !== "function") {
-    status.textContent = "Ce navigateur ne permet pas de vérifier ni de demander le stockage persistant. Conservez une sauvegarde dans un fichier.";
+    status.textContent = t("Ce navigateur ne permet pas de vérifier ni de demander le stockage persistant. Conservez une sauvegarde dans un fichier.");
     return;
   }
   const canRequest = typeof storage.persist === "function";
   try {
     const persistent = request && canRequest ? await storage.persist() : await storage.persisted();
     status.textContent = persistent
-      ? "Stockage persistant accordé : le risque de suppression automatique est réduit, mais cela ne protège pas d’un effacement volontaire. Gardez une sauvegarde."
-      : !canRequest ? "Stockage persistant non accordé et demande indisponible dans ce navigateur. Conservez une sauvegarde."
-        : request ? "Le navigateur n’a pas accordé le stockage persistant. Installez Casa sur l’écran d’accueil, réessayez depuis son icône et gardez une sauvegarde."
-          : "Stockage local standard. Vous pouvez demander une protection contre la suppression automatique ; le navigateur décide de l’accorder ou non.";
+      ? t("Stockage persistant accordé : le risque de suppression automatique est réduit, mais cela ne protège pas d’un effacement volontaire. Gardez une sauvegarde.")
+      : !canRequest ? t("Stockage persistant non accordé et demande indisponible dans ce navigateur. Conservez une sauvegarde.")
+        : request ? t("Le navigateur n’a pas accordé le stockage persistant. Installez Casa sur l’écran d’accueil, réessayez depuis son icône et gardez une sauvegarde.")
+          : t("Stockage local standard. Vous pouvez demander une protection contre la suppression automatique ; le navigateur décide de l’accorder ou non.");
     button.disabled = persistent || !canRequest;
   } catch (error) {
     console.error("Impossible de vérifier ou de demander le stockage persistant :", error);
-    status.textContent = "Protection du stockage non vérifiée : la demande ou la vérification a échoué. Réessayez et conservez une sauvegarde.";
+    status.textContent = t("Protection du stockage non vérifiée : la demande ou la vérification a échoué. Réessayez et conservez une sauvegarde.");
     button.disabled = !canRequest;
   }
 }
@@ -505,20 +611,31 @@ $("#request-persistence").addEventListener("click", () => updateStoragePersisten
 document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
 setInterval(() => { if (core.today() !== renderedDate) render(); }, 1000);
 window.addEventListener("storage", (event) => {
+  if ((event.key === i18n.STORAGE_KEY || event.key === null) && !document.querySelector("dialog[open]")) {
+    try {
+      if (i18n.readLanguage(localStorage) !== language) {
+        location.reload();
+        return;
+      }
+    } catch (error) {
+      console.error("Impossible de lire la langue enregistrée :", error);
+      notify(t("Impossible de lire la langue enregistrée. Vérifiez les autorisations de stockage du navigateur."));
+    }
+  }
   if (event.key !== STORAGE_KEY && event.key !== null) return;
   // Avoid overwriting newer data with an edit started in another window.
   taskDialog.close();
   vacationDialog.close();
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    state = saved === null ? { version: 1, tasks: [], vacations: [] } : core.validateState(JSON.parse(saved));
+    state = saved === null ? { version: 1, tasks: [], vacations: [], completions: [] } : core.validateState(JSON.parse(saved));
     storageBlocked = false;
     $("#storage-error").hidden = true;
     render();
-    notify("Données actualisées depuis une autre fenêtre.");
+    notify(t("Données actualisées depuis une autre fenêtre."));
   } catch (error) {
     storageBlocked = true;
-    storageError(error, "Les données d’une autre fenêtre sont illisibles. Enregistrement bloqué pour éviter de les écraser.");
+    storageError(error, t("Les données d’une autre fenêtre sont illisibles. Enregistrement bloqué pour éviter de les écraser."));
   }
 });
 
@@ -528,20 +645,19 @@ let updateActivated = false;
 
 function showUpdateNotice() {
   $("#update-notice").hidden = false;
-  $("#offline-status").textContent = "Nouvelle version prête.";
-  $("#update-status").textContent = "Une nouvelle version est prête. Utilisez le bouton Mettre à jour.";
+  $("#update-status").textContent = t("Une nouvelle version est prête. Utilisez le bouton Mettre à jour.");
 }
 
 $("#apply-update").addEventListener("click", () => {
   if (document.querySelector("dialog[open]") &&
-      !confirm("La mise à jour rechargera Casa. Les modifications du formulaire non enregistrées seront perdues. Continuer ?")) return;
+      !confirm(t("La mise à jour rechargera Casa. Les modifications du formulaire non enregistrées seront perdues. Continuer ?"))) return;
   if (updateActivated) {
     location.reload();
     return;
   }
   const worker = offlineRegistration?.waiting;
   if (!worker) {
-    $("#update-message").textContent = "La mise à jour n’est plus disponible. Relancez la recherche dans Données.";
+    $("#update-message").textContent = t("La mise à jour n’est plus disponible. Relancez la recherche dans Données.");
     return;
   }
   reloadForUpdate = true;
@@ -553,16 +669,16 @@ async function checkForUpdate(manual = false) {
   const button = $("#check-update");
   button.disabled = true;
   try {
-    if (manual) $("#update-status").textContent = "Recherche d’une nouvelle version…";
+    if (manual) $("#update-status").textContent = t("Recherche d’une nouvelle version…");
     if (!navigator.onLine) throw new Error("Aucune connexion disponible.");
     await offlineRegistration.update();
     if (offlineRegistration.waiting || updateActivated) showUpdateNotice();
-    else if (offlineRegistration.installing) $("#update-status").textContent = "Téléchargement de la mise à jour…";
-    else if (manual) $("#update-status").textContent = "Casa est à jour.";
+    else if (offlineRegistration.installing) $("#update-status").textContent = t("Téléchargement de la mise à jour…");
+    else if (manual) $("#update-status").textContent = t("Casa est à jour.");
   } catch (error) {
     console.error("Impossible de rechercher une mise à jour :", error);
-    $("#update-status").textContent = "Recherche impossible. Vérifiez votre connexion et réessayez.";
-    if (manual) notify("Recherche de mise à jour impossible. Vérifiez votre connexion.");
+    $("#update-status").textContent = t("Recherche impossible. Vérifiez votre connexion et réessayez.");
+    if (manual) notify(t("Recherche de mise à jour impossible. Vérifiez votre connexion."));
   } finally {
     button.disabled = false;
   }
@@ -575,10 +691,8 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("online", () => checkForUpdate());
 
 async function prepareOfflineMode() {
-  const status = $("#offline-status");
   if (!("serviceWorker" in navigator) || !window.isSecureContext) {
-    status.textContent = "Mode hors ligne indisponible : utilisez HTTPS ou localhost et un navigateur compatible.";
-    $("#update-status").textContent = "Mises à jour indisponibles : utilisez HTTPS ou localhost et un navigateur compatible.";
+    $("#update-status").textContent = t("Mises à jour indisponibles : utilisez HTTPS ou localhost et un navigateur compatible.");
     return;
   }
   let controlled = Boolean(navigator.serviceWorker.controller);
@@ -601,7 +715,7 @@ async function prepareOfflineMode() {
         if (worker.state === "installed" && registration.active) showUpdateNotice();
         else if (worker.state === "redundant") {
           console.error("Installation de la version hors ligne échouée.");
-          $("#update-status").textContent = "Téléchargement de la version hors ligne échoué. Vérifiez votre connexion et réessayez.";
+          $("#update-status").textContent = t("Téléchargement de la version hors ligne échoué. Vérifiez votre connexion et réessayez.");
         }
       });
     });
@@ -621,15 +735,13 @@ async function prepareOfflineMode() {
       });
     }
     await navigator.serviceWorker.ready;
-    status.textContent = "Prête à fonctionner hors ligne";
-    $("#update-status").textContent = "Les mises à jour sont recherchées à l’ouverture et au retour dans Casa.";
+    $("#update-status").textContent = t("Les mises à jour sont recherchées à l’ouverture et au retour dans Casa.");
     $("#check-update").disabled = false;
     if (registration.waiting) showUpdateNotice();
     await checkForUpdate();
   } catch (error) {
     console.error("Impossible de préparer le mode hors ligne :", error);
-    status.textContent = "Mode hors ligne indisponible. Rechargez avec une connexion.";
-    $("#update-status").textContent = "Initialisation des mises à jour impossible. Rechargez avec une connexion.";
+    $("#update-status").textContent = t("Initialisation des mises à jour impossible. Rechargez avec une connexion.");
   }
 }
 
@@ -637,3 +749,4 @@ showView();
 render();
 updateStoragePersistence();
 prepareOfflineMode();
+if (languageReadError) notify(t("Impossible de lire la langue enregistrée. Vérifiez les autorisations de stockage du navigateur."));

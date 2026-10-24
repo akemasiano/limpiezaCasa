@@ -1,6 +1,6 @@
 # Casa — Le ménage à votre rythme
 
-PWA en français pour suivre le ménage de la maison, sans framework, serveur,
+PWA en français et en espagnol d’Espagne pour suivre le ménage de la maison, sans framework, serveur,
 compte ni dépendance externe. Compatible avec GitHub Pages et installable sur
 iPhone et Android. Casa est une application indépendante, sans affiliation à Qleany.
 
@@ -51,18 +51,47 @@ et n’est jamais présenté comme un enregistrement réussi.
 
 ## Interface sur téléphone
 
-Trois vues distinctes évitent de charger l’accueil : **Maison** affiche uniquement
-le résumé, les tâches et leurs filtres ; **Absences** regroupe les pauses et leur
+Le sélecteur de langue dans l’en-tête permet de choisir **Français** ou
+**Español (España)**. Le choix est mémorisé sur cet appareil, séparément des
+tâches et des sauvegardes. Le changement recharge Casa dans la même vue ;
+les textes de l’interface, les messages et les dates utilisent la langue choisie.
+Les noms des tâches et des pièces déjà enregistrés restent inchangés.
+
+Quatre vues distinctes évitent de charger l’accueil : **Maison** affiche uniquement
+le résumé, les tâches et leurs filtres ; **Calendrier** affiche les réalisations ;
+**Absences** regroupe les pauses et leur
 historique ; **Données** regroupe les sauvegardes, la restauration, la protection
 du stockage et l’aide à l’installation. Un rappel apparaît sur Maison pendant
 une absence active. La navigation conserve les données et les filtres ; les liens
-directs (`#maison`, `#absences`, `#donnees`) et le retour du navigateur fonctionnent.
+directs (`#maison`, `#calendrier`, `#absences`, `#donnees`) et le retour du navigateur fonctionnent.
 Sur téléphone, une barre en bas permet de changer de vue ou d’ajouter une tâche.
 Sur ordinateur, la navigation apparaît en haut. Les tâches s’affichent
 sur une seule colonne et les contrôles offrent une zone tactile d’au moins
 48 pixels. Les formulaires s’ouvrent en panneau bas défilable ; les champs
 restent à 16 pixels pour éviter le zoom automatique de saisie sur iPhone.
 L’interface tient compte des zones de sécurité de l’écran.
+
+## Consulter le calendrier
+
+La vue **Calendrier** propose un mois complet ou une semaine, du lundi au dimanche.
+Les flèches changent de mois ou de semaine ; **Aujourd’hui** revient à la date du jour.
+Chaque jour indique le nombre de tâches réalisées. Sélectionner une date affiche
+en dessous les tâches, leur pièce, leur durée estimée et leur fréquence au moment
+du ménage. Le total des minutes est une estimation, pas une durée chronométrée.
+Au clavier, les flèches parcourent les dates ; Début et Fin sélectionnent le lundi
+et le dimanche de la semaine.
+
+Chaque clic sur **C’est fait** conserve une réalisation, sans doublon pour une même
+tâche le même jour. Les informations historiques ne changent pas si la tâche est
+renommée, modifiée ou supprimée. Corriger le champ **Dernier ménage** déplace
+l’occurrence correspondante vers la nouvelle date (ou l’efface si le champ est vidé),
+sans modifier les autres réalisations. Une occurrence ignorée n’est pas un ménage
+réalisé et n’apparaît donc pas dans ce calendrier.
+
+Les données précédentes ne conservaient que la dernière date de ménage de chaque
+tâche : cette date est reprise avec les informations connues, mais les réalisations
+plus anciennes ne peuvent pas être reconstituées. L’historique reste sur cet appareil
+et est inclus dans les sauvegardes.
 
 ## Protéger ses données et changer d’iPhone
 
@@ -74,9 +103,10 @@ La section **Protéger mes données** propose trois actions, sans compte :
   le navigateur décide, et elle ne protège pas d’un effacement volontaire.
 - **Sauvegarder dans un fichier** produit un fichier JSON versionné contenant
   toutes les tâches, pièces, fréquences, durées estimées, dates de dernier ménage,
-  dernières occurrences ignorées et absences. Le format de sauvegarde v3 conserve
-  aussi les unités jours/semaines/mois ; les anciennes sauvegardes v1 et v2
-  restent importables, avec leurs fréquences d’origine en jours.
+  dernières occurrences ignorées, absences et historique des réalisations.
+  Le format de sauvegarde v4 conserve les instantanés du calendrier ainsi que
+  les unités jours/semaines/mois. Les sauvegardes v1 à v3 restent importables ;
+  les v1 et v2 conservent leurs fréquences d’origine en jours.
   Si le partage de fichiers est disponible, choisir **Enregistrer dans Fichiers**
   puis iCloud Drive dans la feuille de partage iOS. Sinon, récupérer le fichier
   dans les téléchargements. Vérifier sa présence : Casa ne peut pas vérifier
@@ -143,8 +173,9 @@ Les icônes PNG sont déclinées en 180, 192 et 512 pixels à partir de `icons/i
 avec un fond opaque et une maison centrée dans la zone de sécurité du masque.
 Une icône déjà installée sur iPhone peut rester en cache au niveau du système,
 même après la mise à jour de l’application.
-Ouvrir l’application une première fois avec une connexion et attendre
-**Prête à fonctionner hors ligne** avant de passer en mode avion.
+Ouvrir l’application une première fois avec une connexion. Dans **Données**,
+attendre que la section des mises à jour indique que les mises à jour sont
+recherchées à l’ouverture et au retour dans Casa avant de passer en mode avion.
 Le cache et le stockage restent soumis aux politiques de conservation du
 navigateur et du système.
 

@@ -13,6 +13,7 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="stylesheet" href="./styles.css">
+    <script src="./i18n.js" defer></script>
     <script src="./core.js" defer></script>
     <script src="./app.js" defer></script>
   </head>
@@ -20,13 +21,17 @@
     <div class="page">
       <header class="header">
         <a class="brand" href="#maison" aria-label="Casa, accueil"><img src="./icons/icon.svg" width="40" height="40" alt=""> casa.</a>
-        <span class="badge">Votre maison, votre rythme</span>
+        <div class="header-settings">
+          <span class="badge">Votre maison, votre rythme</span>
+          <label><span class="sr-only">Langue</span><select id="language-select"><option value="fr" lang="fr">Français</option><option value="es-ES" lang="es-ES">Español (España)</option></select></label>
+        </div>
       </header>
       <nav class="app-nav" aria-label="Navigation principale">
         <a href="#maison" aria-current="page">Maison</a>
+        <a href="#calendrier">Calendrier</a>
         <a href="#absences">Absences</a>
         <a href="#donnees">Données</a>
-        <button type="button" class="primary" id="mobile-add-task" aria-label="Ajouter une tâche">+ Tâche</button>
+        <button type="button" class="primary" id="mobile-add-task" aria-label="Ajouter une tâche">+<span class="mobile-add-label"> Tâche</span></button>
       </nav>
       <main>
         <div id="storage-error" class="notice error" role="alert" hidden></div>
@@ -66,6 +71,29 @@
             <button type="button" class="secondary" id="add-examples">Ajouter des exemples</button>
           </div>
         </section>
+        <section id="calendrier" data-view="calendrier" class="calendar-section" aria-labelledby="calendar-title" hidden>
+          <h1 id="calendar-title" class="view-title" tabindex="-1">Mon calendrier</h1>
+          <div class="calendar-controls">
+            <label><span class="sr-only">Vue du calendrier</span><select id="calendar-view"><option value="month">Mois</option><option value="week">Semaine</option></select></label>
+            <button type="button" class="secondary" id="calendar-today">Aujourd’hui</button>
+          </div>
+          <div class="calendar card">
+            <div class="calendar-navigation">
+              <button type="button" class="secondary" id="calendar-previous" aria-label="Mois précédent">←</button>
+              <h2 id="calendar-period" aria-live="polite"></h2>
+              <button type="button" class="secondary" id="calendar-next" aria-label="Mois suivant">→</button>
+            </div>
+            <div id="calendar-weekdays" class="calendar-grid calendar-weekdays" aria-hidden="true"></div>
+            <div id="calendar-days" class="calendar-grid" role="group" aria-labelledby="calendar-period"></div>
+            <p class="hint">Le nombre sur un jour indique les tâches réalisées. Sélectionnez une date pour consulter les détails.</p>
+          </div>
+          <section class="calendar-details" aria-labelledby="calendar-day-title">
+            <h2 id="calendar-day-title"></h2>
+            <p id="calendar-day-summary" role="status"></p>
+            <ul id="calendar-completions" class="completion-list"></ul>
+          </section>
+          <p class="hint">Les réalisations conservent les informations de la tâche au moment du ménage, même après sa suppression. Pour les anciennes données, seule la dernière date de ménage connue est reprise, avec les informations disponibles.</p>
+        </section>
         <section id="absences" data-view="absences" class="vacation card" aria-labelledby="vacation-title" hidden>
           <div class="section-heading">
             <div>
@@ -98,7 +126,7 @@
           </div>
           <input type="file" id="backup-file" accept=".json,application/json" aria-label="Choisir une sauvegarde Casa" hidden>
           <p class="hint">Sur iPhone : dans le menu de partage, choisissez « Enregistrer dans Fichiers », puis iCloud Drive si souhaité.</p>
-          <p class="hint">Le fichier contient toutes vos tâches, durées estimées, occurrences ignorées, pièces, dates de ménage et absences. La restauration remplace les données actuelles après confirmation. Aucune synchronisation automatique.</p>
+          <p class="hint">Le fichier contient toutes vos tâches, durées estimées, occurrences ignorées, pièces, dates de ménage, absences et l’historique du calendrier. La restauration remplace les données actuelles après confirmation. Aucune synchronisation automatique.</p>
           <p id="backup-feedback" class="notice" role="status" hidden></p>
           <h2 class="update-heading">Mises à jour de Casa</h2>
           <p>Actualisez l’application sans supprimer vos tâches ni vos absences. Une connexion est nécessaire pour rechercher une nouvelle version.</p>
@@ -107,15 +135,11 @@
         </section>
         <aside class="install-note" data-view="donnees" hidden>
           <strong>Votre maison, même sans connexion.</strong>
-          Sur iPhone : Safari → Partager → Sur l’écran d’accueil.
-          Sur Android : menu du navigateur → Installer l’application.
+          <span>Sur iPhone : Safari → Partager → Sur l’écran d’accueil.</span>
+          <span>Sur Android : menu du navigateur → Installer l’application.</span>
         </aside>
         <noscript><p class="notice error">Activez JavaScript pour utiliser le suivi du ménage.</p></noscript>
       </main>
-      <footer>
-        <span>Données sur cet appareil uniquement · Sans compte</span>
-        <span id="offline-status" role="status">Préparation du mode hors ligne…</span>
-      </footer>
     </div>
     <div id="notification" class="notification" role="status" aria-live="polite" hidden></div>
     <dialog id="task-dialog" aria-labelledby="task-dialog-title">

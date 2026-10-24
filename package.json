@@ -5,7 +5,7 @@
   "description": "Casa - PWA de suivi du menage, hors ligne et sans serveur.",
   "scripts": {
     "test": "node --test",
-    "check": "node --check app.js && node --check core.js && node --check sw.js"
+    "check": "node --check app.js && node --check core.js && node --check i18n.js && node --check sw.js"
   },
   "engines": {
     "node": ">=24 <25"

@@ -7,7 +7,7 @@ const vacation = (start, end = null, id = "v1") => ({ id, start, end });
 const task = (lastDone = "2026-10-01", frequency = 7) => ({
   id: "t1", name: "Aspirateur", room: "Salon", frequency, frequencyUnit: "days", lastDone, durationMinutes: 15, lastSkipped: null,
 });
-const state = (tasks = [task()], vacations = []) => ({ version: 1, tasks, vacations });
+const state = (tasks = [task()], vacations = []) => ({ version: 1, tasks, vacations, completions: [] });
 
 test("counts calendar days across month, year and daylight-saving boundaries", () => {
   assert.equal(core.elapsedDays("2026-03-28", "2026-03-30", []), 2);
@@ -123,7 +123,7 @@ test("backup validation rejects malformed, foreign, future and damaged backups",
   const valid = JSON.parse(core.serializeBackup(state()));
   for (const invalid of [
     "{", "null", "[]", JSON.stringify(state()), JSON.stringify({ ...valid, format: "other" }),
-    JSON.stringify({ ...valid, version: 4 }),
+    JSON.stringify({ ...valid, version: 5 }),
     JSON.stringify({ ...valid, exportedAt: null }),
     JSON.stringify({ ...valid, exportedAt: "not a date" }),
     JSON.stringify({ ...valid, data: { ...state(), version: 2 } }),
@@ -208,7 +208,7 @@ test("daily estimate sums all due rooms and excludes completed or skipped tasks"
 test("backups preserve duration and skip dates", () => {
   const original = state([{ ...task(), durationMinutes: 95, lastSkipped: "2026-10-24" }]);
   const backup = core.serializeBackup(original);
-  assert.equal(JSON.parse(backup).version, 3);
+  assert.equal(JSON.parse(backup).version, 4);
   assert.deepEqual(core.parseBackup(backup).data, original);
 });
 
