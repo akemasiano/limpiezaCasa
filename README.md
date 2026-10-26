@@ -1,7 +1,8 @@
 # Casa — Le ménage à votre rythme
 
-PWA en français et en espagnol d’Espagne pour suivre le ménage de la maison, sans framework, serveur,
-compte ni dépendance externe. Compatible avec GitHub Pages et installable sur
+PWA en français et en espagnol d’Espagne pour suivre le ménage de la maison, sans framework.
+Le mode local fonctionne sans compte ; une maison partagée utilise Supabase Auth et PostgreSQL.
+Compatible avec GitHub Pages et installable sur
 iPhone et Android. Casa est une application indépendante, sans affiliation à Qleany.
 
 ## Suivre son ménage
@@ -42,10 +43,12 @@ dans la liste complète ; **Rétablir cette occurrence** permet d’annuler ce c
 avant la prochaine échéance. On peut aussi effectuer la tâche plus tôt avec
 **C’est fait**. Les actions de validation et d’ignorance sont bloquées en vacances.
 
-Les données sont enregistrées dans le stockage local du navigateur de cet
-appareil. Elles persistent après fermeture et fonctionnent hors ligne, mais ne
-sont pas synchronisées entre appareils ou navigateurs. Supprimer les données
-du site supprime aussi le suivi. Un échec de lecture bloque les modifications
+En **mode local**, les données sont enregistrées dans le stockage du navigateur,
+sans synchronisation entre appareils. En **maison partagée**, une copie locale
+et les changements en attente sont conservés jusqu’à leur synchronisation.
+Supprimer les données du site efface les données locales et les changements
+partagés pas encore synchronisés, mais pas les données déjà sur Supabase.
+Un échec de lecture bloque les modifications
 pour ne pas écraser les données existantes ; un échec d’écriture est affiché
 et n’est jamais présenté comme un enregistrement réussi.
 
@@ -90,12 +93,91 @@ réalisé et n’apparaît donc pas dans ce calendrier.
 
 Les données précédentes ne conservaient que la dernière date de ménage de chaque
 tâche : cette date est reprise avec les informations connues, mais les réalisations
-plus anciennes ne peuvent pas être reconstituées. L’historique reste sur cet appareil
-et est inclus dans les sauvegardes.
+plus anciennes ne peuvent pas être reconstituées. L’historique est inclus dans les
+sauvegardes et, en maison partagée, synchronisé avec les autres membres.
+
+## Partager une maison avec Supabase
+
+### Configuration
+
+1. Dans Supabase, créer les tables initiales `households`, `household_members`,
+   `tasks` et `vacations`, avec les contraintes de fréquence/durée et les politiques
+   RLS d’appartenance. `household_members` doit autoriser chaque utilisateur à lire
+   uniquement sa propre inscription ; `households` uniquement ses maisons.
+   Les clients ne peuvent pas créer/modifier les maisons ni leurs membres.
+2. Dans **Authentication**, désactiver les inscriptions publiques. Créer les deux
+   comptes e-mail/mot de passe manuellement avec **Auto Confirm** ; aucun SMTP
+   n’est nécessaire. Chacun utilise son compte, sans accès administrateur Supabase.
+3. Créer une maison et ajouter les deux identifiants Auth dans `household_members`,
+   depuis le SQL Editor administrateur.
+4. Exécuter [supabase/shared-house.sql](supabase/shared-house.sql). Cette migration
+   complète les tables existantes avec l’historique et une révision. Les lectures
+   et écritures passent par `casa_read` et `casa_save`, avec vérification explicite
+   de l’utilisateur et de son appartenance. Une écriture est transactionnelle :
+   tâches, absences et réalisations changent ensemble ou pas du tout.
+   Les écritures REST directes sur les tâches/absences sont retirées pour ne pas
+   contourner la révision. Les deux fonctions refusent les appels anonymes.
+5. Configurer l’URL du projet et sa **clé publishable** dans
+   [supabase-config.js](supabase-config.js). Ce fichier est public : ne jamais y
+   mettre de clé `service_role`/secrète, de mot de passe ou d’identifiant PostgreSQL.
+   Le site attendu est `https://akemasiano.github.io/limpiezaCasa/`.
+
+La migration n’efface pas les données lors de son installation et peut être
+réexécutée. Elle suppose les quatre tables initiales et leurs politiques/grants
+de lecture déjà en place. Toute nouvelle maison ou modification des membres
+reste une action administrateur, pas une action offerte par l’application.
+
+### Utilisation
+
+- Dans **Données → Maison partagée**, se connecter. La maison unique s’ouvre
+  automatiquement ; sinon choisir une maison puis **Ouvrir la maison**.
+  Le bandeau indique toujours si les données sont locales ou partagées.
+- Sur l’appareil contenant les anciennes données, utiliser **Importer mes données
+  locales dans cette maison** et confirmer. Cela ajoute une copie avec de nouveaux
+  identifiants, y compris l’historique de tâches supprimées, sans écraser les
+  données partagées ni modifier l’original local. Importer une seule fois pour
+  éviter les doublons ; l’application mémorise l’importation pour ce compte/maison
+  tant que sa copie partagée sur cet appareil n’est pas effacée, notamment à la
+  déconnexion. Après une déconnexion, ne réimportez pas la même copie locale.
+- L’autre personne se connecte avec son propre compte et voit la même maison.
+  La synchronisation s’effectue après chaque changement, toutes les **15 secondes**
+  lorsque Casa est visible, au retour dans l’application et après reconnexion.
+  **Synchroniser maintenant** permet de la déclencher manuellement.
+- Hors ligne, une maison déjà chargée reste utilisable avec un statut explicite.
+  Les changements sont conservés séparément pour chaque compte/maison. Une première
+  connexion et une première lecture de la maison nécessitent Internet.
+  Ne pas effacer les données du site avant que le bandeau affiche **Synchronisé**.
+- Les changements concernant des tâches/absences différentes sont fusionnés.
+  Si le même élément change sur les deux appareils, aucune version n’est écrasée
+  automatiquement : comparer puis choisir dans **Données**. Une tâche et tout son
+  historique constituent un seul élément pour conserver les corrections de dates
+  cohérentes. Les autres changements sont conservés quel que soit le choix.
+  Si la version distante change à nouveau pendant la résolution, il faut la revoir.
+- Une réponse réseau perdue n’entraîne pas de double réalisation : la prochaine
+  lecture reconnaît une écriture déjà appliquée. Les changements en attente ne
+  disparaissent pas si la synchronisation échoue.
+- Pour éviter les courses de stockage entre fenêtres, un seul onglet par
+  compte/maison peut utiliser sa copie partagée dans un même navigateur (**Web
+  Locks**, HTTPS/localhost et navigateur récent requis). Les deux téléphones
+  peuvent évidemment fonctionner simultanément. Un formulaire de tâche devenu
+  périmé est bloqué à l’enregistrement, sans perdre la saisie silencieusement.
+- **Utiliser les données locales** conserve la session et les changements partagés
+  en attente, mais affiche la collection locale séparée. **Se déconnecter** demande
+  confirmation avant d’effacer les copies partagées de ce compte sur cet appareil,
+  y compris les changements non synchronisés. Exporter d’abord si nécessaire.
+  Une expiration de session masque la maison sans effacer son journal en attente.
+
+Le service worker ne met en cache que les fichiers publics de Casa, jamais les
+réponses Supabase. Une clé publique n’accorde pas l’accès aux données :
+l’authentification et les contrôles côté PostgreSQL restent indispensables.
+Un accès refusé bloque les modifications ; hors ligne, une révocation ne peut
+être connue qu’à la prochaine connexion. Les appareils doivent donc rester
+protégés par leur verrouillage système. Sauvegardes et copies partagées contiennent
+des informations privées sur votre maison.
 
 ## Protéger ses données et changer d’iPhone
 
-La section **Protéger mes données** propose trois actions, sans compte :
+La section **Protéger mes données** propose trois actions :
 
 - **Protéger le stockage local** appelle `navigator.storage.persist()` après
   un clic, si disponible. Le statut indique si la protection est accordée,
@@ -111,7 +193,7 @@ La section **Protéger mes données** propose trois actions, sans compte :
   puis iCloud Drive dans la feuille de partage iOS. Sinon, récupérer le fichier
   dans les téléchargements. Vérifier sa présence : Casa ne peut pas vérifier
   que le fichier a effectivement été conservé. Un partage annulé est signalé.
-- **Restaurer une sauvegarde** lit et valide entièrement un fichier Casa
+- **Restaurer une sauvegarde**, disponible uniquement en mode local, lit et valide entièrement un fichier Casa
   (10 Mo maximum), puis demande confirmation avec sa date et son contenu.
   La restauration **remplace** les données actuelles, sans fusion. Une annulation,
   un fichier invalide ou une erreur d’écriture ne remplace pas les données.
@@ -127,7 +209,8 @@ exporter sur l’ancien puis restaurer le fichier sur le nouveau.
 Les sauvegardes contiennent les noms des pièces et les dates d’absence :
 les conserver dans un emplacement privé. Aucun fichier n’est envoyé à un serveur
 par Casa ; un partage ou un enregistrement dans iCloud Drive dépend du choix de
-l’utilisateur. Il n’y a pas de sauvegarde ni de synchronisation automatique.
+l’utilisateur. Les sauvegardes restent manuelles ; la synchronisation automatique
+concerne uniquement la maison partagée choisie.
 
 ## Vacances : deux façons de mettre en pause
 
@@ -160,7 +243,8 @@ fonctionne). Le workflow peut aussi être lancé manuellement depuis **Actions**
 
 Adresse attendue : `https://akemasiano.github.io/limpiezaCasa/`.
 Tous les chemins sont relatifs pour fonctionner dans ce sous-répertoire.
-Les fichiers de développement et de configuration ne sont pas publiés.
+Les fichiers de développement et la migration SQL ne sont pas publiés.
+La configuration publique Supabase et le SDK compilé font partie de la PWA.
 
 ## Installer et utiliser hors ligne
 
@@ -183,14 +267,18 @@ navigateur et du système.
 
 Utiliser **Node.js 24 LTS**, également utilisé par le workflow GitHub Pages.
 La version est indiquée dans `.nvmrc` et `package.json`.
-Node.js sert aux tests et aux vérifications de développement : la PWA reste
-statique, sans serveur Node.js en production et sans dépendance externe.
+Node.js sert aux tests et à la compilation du SDK Supabase : la PWA reste
+statique, sans serveur Node.js en production. Le SDK officiel est compilé avec
+esbuild ; aucun chargement depuis un CDN n’est nécessaire.
 Les configurations locales IntelliJ (`.idea/`, `*.iml`) sont ignorées par Git ;
 aucun projet Java n’est nécessaire.
 
-Servir le dossier avec un serveur HTTP statique sur `localhost`, par exemple :
+Installer les dépendances verrouillées et compiler le client avant de servir le
+dossier avec un serveur HTTP statique sur `localhost`, par exemple :
 
 ```sh
+npm ci
+npm run build
 python -m http.server 8000
 ```
 
@@ -198,7 +286,8 @@ Ouvrir `http://localhost:8000`. Le service worker nécessite HTTPS ou localhost,
 pas une ouverture directe de `index.html` ni une adresse HTTP du réseau local.
 
 Les tests de calcul et de validation utilisent uniquement le runner intégré de
-Node.js. Aucune installation de dépendances n’est nécessaire :
+Node.js. Les tests de partage utilisent un serveur simulé pour les courses de
+révision, conflits, perte de réponse, erreurs de stockage et reprises hors ligne :
 
 ```sh
 npm test

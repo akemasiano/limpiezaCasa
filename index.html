@@ -15,6 +15,9 @@
     <link rel="stylesheet" href="./styles.css">
     <script src="./i18n.js" defer></script>
     <script src="./core.js" defer></script>
+    <script src="./vendor/supabase.js" defer></script>
+    <script src="./supabase-config.js" defer></script>
+    <script src="./sharing.js" defer></script>
     <script src="./app.js" defer></script>
   </head>
   <body>
@@ -34,6 +37,11 @@
         <button type="button" class="primary" id="mobile-add-task" aria-label="Ajouter une tâche">+<span class="mobile-add-label"> Tâche</span></button>
       </nav>
       <main>
+        <div class="sharing-banner" role="status">
+          <span id="data-context">Mode local : données sur cet appareil uniquement.</span>
+          <a href="#donnees">Gérer le partage</a>
+          <p id="shared-status" hidden></p>
+        </div>
         <div id="storage-error" class="notice error" role="alert" hidden></div>
         <div id="update-notice" class="notice update-notice" role="status" hidden>
           <p id="update-message">Une nouvelle version de Casa est prête. Vos données seront conservées.</p>
@@ -113,6 +121,40 @@
             <ul id="vacation-list" class="vacation-list"></ul>
           </details>
         </section>
+        <section class="card data-safety shared-house" data-view="donnees" aria-labelledby="sharing-title" hidden>
+          <h2 id="sharing-title">Maison partagée</h2>
+          <p>Connectez-vous avec votre compte personnel. Les membres de la même maison partagent les tâches, les absences et le calendrier.</p>
+          <form id="auth-form">
+            <label>Adresse e-mail<input id="auth-email" type="email" autocomplete="username" required maxlength="254"></label>
+            <label>Mot de passe<input id="auth-password" type="password" autocomplete="current-password" required></label>
+            <button type="submit" class="primary" id="sign-in">Se connecter</button>
+          </form>
+          <div id="account-controls" hidden>
+            <p id="signed-account"></p>
+            <label>Maison à ouvrir<select id="house-select"></select></label>
+            <div class="actions">
+              <button type="button" class="primary" id="open-house">Ouvrir la maison</button>
+              <button type="button" class="secondary" id="refresh-access">Actualiser l’accès</button>
+              <button type="button" class="secondary" id="sign-out">Se déconnecter</button>
+            </div>
+          </div>
+          <p id="sharing-feedback" class="notice" role="status" hidden></p>
+          <div class="actions">
+            <button type="button" class="secondary" id="use-local" disabled>Utiliser les données locales</button>
+            <button type="button" class="secondary" id="sync-house" disabled>Synchroniser maintenant</button>
+            <button type="button" class="secondary" id="import-local" disabled>Importer mes données locales dans cette maison</button>
+          </div>
+          <p class="hint">Aucune donnée locale n’est envoyée automatiquement lors de la connexion. L’importation ajoute une copie, sans remplacer les données partagées. Hors ligne, les modifications restent sur cet appareil jusqu’à la synchronisation.</p>
+          <div id="sharing-conflicts" class="notice error" hidden>
+            <h3>Modifications en conflit</h3>
+            <p>Une même tâche ou absence a changé sur les deux appareils. Comparez les versions ci-dessous. La tâche et son historique sont conservés ensemble ; les autres changements seront fusionnés.</p>
+            <div id="conflict-list"></div>
+            <div class="actions">
+              <button type="button" class="secondary" id="resolve-local">Garder ma version des éléments en conflit</button>
+              <button type="button" class="secondary" id="resolve-remote">Garder la version partagée des éléments en conflit</button>
+            </div>
+          </div>
+        </section>
         <section id="donnees" data-view="donnees" class="data-safety card" aria-labelledby="data-safety-title" hidden>
           <p class="eyebrow">GARDER UNE COPIE, GARDER L’ESPRIT LIBRE</p>
           <h1 id="data-safety-title" class="view-title" tabindex="-1">Protéger mes données</h1>
@@ -126,7 +168,7 @@
           </div>
           <input type="file" id="backup-file" accept=".json,application/json" aria-label="Choisir une sauvegarde Casa" hidden>
           <p class="hint">Sur iPhone : dans le menu de partage, choisissez « Enregistrer dans Fichiers », puis iCloud Drive si souhaité.</p>
-          <p class="hint">Le fichier contient toutes vos tâches, durées estimées, occurrences ignorées, pièces, dates de ménage, absences et l’historique du calendrier. La restauration remplace les données actuelles après confirmation. Aucune synchronisation automatique.</p>
+          <p class="hint">Le fichier contient les données de la vue active, y compris l’historique. La restauration est disponible uniquement en mode local ; vous pouvez ensuite importer ces données dans la maison partagée.</p>
           <p id="backup-feedback" class="notice" role="status" hidden></p>
           <h2 class="update-heading">Mises à jour de Casa</h2>
           <p>Actualisez l’application sans supprimer vos tâches ni vos absences. Une connexion est nécessaire pour rechercher une nouvelle version.</p>

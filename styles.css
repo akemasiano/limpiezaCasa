@@ -82,6 +82,15 @@ h3 { font-size: 18px; line-height: 1.4; letter-spacing: -.3px; margin: 8px 0 14p
 .data-safety > .hint { font-size: 11px !important; }
 .data-safety > .notice { background: #f2edf9; }
 .data-safety > .notice.error { color: #8d2939; background: #ffebee; }
+.sharing-banner { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 18px; font-size: 13px; color: #32654c; overflow-wrap: anywhere; }
+.sharing-banner p { flex-basis: 100%; margin: 0; line-height: 1.6; }
+.shared-house label { display: block; margin: 16px 0; font-size: 15px; line-height: 1.6; }
+.shared-house select { display: block; width: 100%; margin-top: 7px; min-height: 48px; font-size: 16px; }
+.shared-house input { min-height: 48px; }
+.shared-house button { min-height: 48px; max-width: 100%; }
+.shared-house pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.shared-house summary { min-height: 48px; font-size: 15px; }
+#signed-account { overflow-wrap: anywhere; }
 .install-note { margin: 32px auto 24px; max-width: 510px; text-align: center; color: #776b86; font-size: 11px; line-height: 1.9; }
 .install-note strong { display: block; font-weight: 650; }
 dialog { width: calc(100% - 32px); max-width: 440px; max-height: 90vh; max-height: 90svh; border: 1px solid #e5dff0; border-radius: 23px; padding: 24px; color: #292344; box-shadow: 0 24px 100px #29234433; }

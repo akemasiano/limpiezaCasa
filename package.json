@@ -4,8 +4,15 @@
   "private": true,
   "description": "Casa - PWA de suivi du menage, hors ligne et sans serveur.",
   "scripts": {
+    "build": "esbuild supabase-client.js --bundle --minify --format=iife --platform=browser --target=es2020 --outfile=vendor/supabase.js",
     "test": "node --test",
-    "check": "node --check app.js && node --check core.js && node --check i18n.js && node --check sw.js"
+    "check": "node --check app.js && node --check core.js && node --check i18n.js && node --check sharing.js && node --check supabase-config.js && node --check sw.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
   },
   "engines": {
     "node": ">=24 <25"

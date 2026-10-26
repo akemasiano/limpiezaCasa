@@ -1,7 +1,7 @@
 "use strict";
 
 const CACHE_PREFIX = "hello-pwa-";
-const CACHE_NAME = `${CACHE_PREFIX}v11`;
+const CACHE_NAME = `${CACHE_PREFIX}v13`;
 const APP_FILES = [
   "./",
   "./index.html",
@@ -9,6 +9,9 @@ const APP_FILES = [
   "./app.js",
   "./core.js",
   "./i18n.js",
+  "./sharing.js",
+  "./supabase-config.js",
+  "./vendor/supabase.js",
   "./manifest.webmanifest",
   "./icons/icon.svg",
   "./icons/apple-touch-icon.png",

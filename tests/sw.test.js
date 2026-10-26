@@ -43,6 +43,9 @@ test("offline install bypasses HTTP cache for every app file", async () => {
   assert.ok(files.some((file) => file.url.endsWith("/casa/index.html")));
   assert.ok(files.some((file) => file.url.endsWith("/casa/app.js")));
   assert.ok(files.some((file) => file.url.endsWith("/casa/i18n.js")));
+  assert.ok(files.some((file) => file.url.endsWith("/casa/sharing.js")));
+  assert.ok(files.some((file) => file.url.endsWith("/casa/supabase-config.js")));
+  assert.ok(files.some((file) => file.url.endsWith("/casa/vendor/supabase.js")));
 });
 
 test("waiting worker activates only on an explicit update message", async () => {
@@ -102,6 +105,7 @@ test("cached navigation and assets remain available without a network", async ()
     caches: { open: async () => ({ match: async () => response }) },
     fetch: async () => { throw new Error("Offline"); },
   });
+
   for (const mode of ["navigate", "cors"]) {
     let result;
     listeners.get("fetch")({
@@ -109,5 +113,18 @@ test("cached navigation and assets remain available without a network", async ()
       respondWith: (promise) => { result = promise; },
     });
     assert.equal(await result, response);
+  }
+});
+
+test("private Supabase requests and non-GET writes never enter the app cache", () => {
+  const { listeners } = serviceWorker({
+    caches: { open: () => { throw new Error("Must not access the cache"); } },
+  });
+  for (const request of [
+    { method: "GET", url: "https://project.supabase.co/rest/v1/tasks", mode: "cors" },
+    { method: "POST", url: "https://project.supabase.co/rest/v1/rpc/casa_save", mode: "cors" },
+    { method: "POST", url: "https://example.com/casa/", mode: "cors" },
+  ]) {
+    listeners.get("fetch")({ request, respondWith: () => assert.fail("Private request was intercepted") });
   }
 });

@@ -4,6 +4,18 @@ const core = globalThis.CasaCore;
 const STORAGE_KEY = "casa-state-v1";
 const $ = (selector) => document.querySelector(selector);
 const i18n = globalThis.CasaI18n;
+const sharing = globalThis.CasaSharing;
+let sharingMode = "local";
+let sharingBusy = true;
+let sharedStore = null;
+let signedUser = null;
+let selectedHouse = null;
+let households = [];
+let sharingGeneration = 0;
+let sharedSaveNotice = false;
+let editingSnapshot = null;
+let sharedStatus = "loading";
+let supabaseClient = null;
 let language = "fr";
 let languageReadError = null;
 try {
@@ -57,6 +69,25 @@ try {
 }
 
 function save(next, { replaceBlocked = false } = {}) {
+  if (sharingBusy) {
+    notify(t("Connexion ou changement de maison en cours. Réessayez dans un instant."));
+    return false;
+  }
+  if (sharingMode === "shared") {
+    try {
+      if (!sharedStore || replaceBlocked) throw new Error("Shared data is not ready or restoration is not allowed");
+      sharedStore.saveLocal(next);
+      sharedSaveNotice = true;
+      queueMicrotask(() => sharedStore?.sync());
+      return true;
+    } catch (error) {
+      console.error("Modification partagée non enregistrée :", error);
+      notify(error.code === "RESOLVE_CONFLICT"
+        ? t("Résolvez les conflits dans Données avant de modifier la maison.")
+        : t("Modification partagée non enregistrée. Vérifiez le statut dans Données et le stockage de cet appareil."));
+      return false;
+    }
+  }
   if (storageBlocked && !replaceBlocked) {
     notify(t("Enregistrement bloqué : le stockage de cet appareil est inaccessible ou illisible."));
     return false;
@@ -77,6 +108,10 @@ function save(next, { replaceBlocked = false } = {}) {
 }
 
 function notify(text) {
+  if (sharedSaveNotice) {
+    sharedSaveNotice = false;
+    text += ` ${t("Enregistré sur cet appareil, en attente de synchronisation.")}`;
+  }
   const feedback = document.querySelector("dialog[open] .form-feedback");
   if (feedback) {
     feedback.textContent = text;
@@ -381,7 +416,12 @@ $("#frequency-increase").addEventListener("click", () => {
 });
 
 function openTask(task = null) {
+  if (sharingBusy) {
+    notify(t("Connexion ou changement de maison en cours. Réessayez dans un instant."));
+    return;
+  }
   editingId = task?.id ?? null;
+  editingSnapshot = task ? { ...task } : null;
   $("#task-form").reset();
   $("#task-dialog .form-feedback").hidden = true;
   $("#task-dialog-title").textContent = t(task ? "Modifier la tâche" : "Nouvelle tâche");
@@ -417,6 +457,10 @@ $("#task-form").addEventListener("submit", (event) => {
     return;
   }
   const previous = state.tasks.find((item) => item.id === editingId);
+  if (editingId && !sharing.equal(previous, editingSnapshot)) {
+    notify(t("Cette tâche a changé pendant votre saisie. Fermez ce formulaire et rouvrez la tâche pour partir de sa version actuelle."));
+    return;
+  }
   const { frequency, frequencyUnit } = selectedFrequency();
   if (!Number.isInteger(frequency) || frequency < 1 || frequency > core.FREQUENCY_LIMITS[frequencyUnit]) {
     notify(t("Indiquez une quantité entière dans les limites affichées pour cette fréquence."));
@@ -439,6 +483,10 @@ $("#task-form").addEventListener("submit", (event) => {
 });
 
 $("#delete-task").addEventListener("click", () => {
+  if (!sharing.equal(state.tasks.find((item) => item.id === editingId), editingSnapshot)) {
+    notify(t("Cette tâche a changé pendant votre saisie. Fermez ce formulaire et rouvrez la tâche pour partir de sa version actuelle."));
+    return;
+  }
   if (confirm(t("Supprimer cette tâche ? Ses réalisations resteront dans le calendrier.")) &&
       save({ ...state, tasks: state.tasks.filter((task) => task.id !== editingId) })) {
     taskDialog.close();
@@ -545,17 +593,26 @@ $("#export-backup").addEventListener("click", async () => {
 });
 
 $("#import-backup").addEventListener("click", () => {
+  if (sharingMode !== "local" || sharingBusy) {
+    backupFeedback(t("Passez en mode local pour restaurer une sauvegarde, puis utilisez l’importation vers la maison partagée."), true);
+    return;
+  }
   $("#backup-file").value = "";
   $("#backup-file").click();
 });
 $("#backup-file").addEventListener("change", async () => {
   const file = $("#backup-file").files[0];
   if (!file) return;
+  const restoreGeneration = sharingGeneration;
   const button = $("#import-backup");
   button.disabled = true;
   try {
     if (file.size > 10 * 1024 * 1024) throw new Error("La sauvegarde dépasse la limite de 10 Mo.");
     const backup = core.parseBackup(await file.text());
+    if (sharingMode !== "local" || sharingBusy || sharingGeneration !== restoreGeneration) {
+      backupFeedback(t("Restauration annulée : la maison active a changé. Aucune donnée n’a été remplacée."), true);
+      return;
+    }
     const exportedAt = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(backup.exportedAt));
     const confirmed = confirm(t("Restaurer la sauvegarde du {date} ({tasks} tâche(s), {vacations} absence(s), {completions} réalisation(s)) ?\n\nToutes les données actuelles de Casa sur cet appareil, y compris l’historique du calendrier, seront remplacées, même si elles sont illisibles. Conservez d’abord une copie de vos données actuelles si nécessaire. Cette action n’est pas une fusion.", {
       date: exportedAt, tasks: backup.data.tasks.length, vacations: backup.data.vacations.length, completions: backup.data.completions.length,
@@ -576,7 +633,7 @@ $("#backup-file").addEventListener("change", async () => {
     console.error("Impossible de restaurer la sauvegarde :", error);
     backupFeedback(t("Fichier illisible, trop volumineux (10 Mo maximum) ou sauvegarde Casa invalide / incompatible. Aucune donnée n’a été remplacée."), true);
   } finally {
-    button.disabled = false;
+    button.disabled = sharingMode !== "local" || sharingBusy;
     $("#backup-file").value = "";
   }
 });
@@ -622,6 +679,14 @@ window.addEventListener("storage", (event) => {
       notify(t("Impossible de lire la langue enregistrée. Vérifiez les autorisations de stockage du navigateur."));
     }
   }
+  if (sharingMode === "shared") {
+    if (event.key === sharedStore?.key || event.key === null) {
+      sharedStore?.dispose();
+      sharingFeedback(t("La copie partagée a changé dans une autre fenêtre. Rouvrez la maison avant de continuer."), true);
+      updateSharing();
+    }
+    return;
+  }
   if (event.key !== STORAGE_KEY && event.key !== null) return;
   // Avoid overwriting newer data with an edit started in another window.
   taskDialog.close();
@@ -638,6 +703,371 @@ window.addEventListener("storage", (event) => {
     storageError(error, t("Les données d’une autre fenêtre sont illisibles. Enregistrement bloqué pour éviter de les écraser."));
   }
 });
+
+function sharingFeedback(message, error = false) {
+  const element = $("#sharing-feedback");
+  element.textContent = message;
+  element.classList.toggle("error", error);
+  element.hidden = !message;
+}
+
+function updateSharing() {
+  const store = sharedStore;
+  $("#data-context").textContent = sharingMode === "shared"
+    ? t("Maison partagée : {name}", { name: selectedHouse.name })
+    : t("Mode local : données sur cet appareil uniquement.");
+  $("#shared-status").hidden = sharingMode !== "shared";
+  if (sharingMode === "shared") {
+    let message;
+    if (sharedStatus === "synced") message = t("Synchronisé. Actualisation automatique toutes les 15 secondes.");
+    else if (sharedStatus === "conflict") message = t("Conflit à résoudre dans Données. Aucune version n’a été écrasée.");
+    else if (sharedStatus === "denied") message = t("Accès refusé ou session expirée. Modifications bloquées ; reconnectez-vous ou actualisez l’accès.");
+    else if (sharedStatus === "loading" || sharedStatus === "syncing") message = t("Synchronisation en cours…");
+    else if (!navigator.onLine) message = t("Hors ligne. Les changements restent sur cet appareil jusqu’au retour de la connexion.");
+    else if (sharedStatus === "queued") message = t("Modifications enregistrées sur cet appareil, en attente de synchronisation.");
+    else message = t("Synchronisation impossible. Vérifiez la connexion et la configuration Supabase dans Données.");
+    if (store?.pending) message += ` ${t("{count} élément(s) en attente.", { count: store.pending })}`;
+    $("#shared-status").textContent = message;
+  }
+  $("#auth-form").hidden = Boolean(signedUser);
+  $("#account-controls").hidden = !signedUser;
+  $("#signed-account").textContent = signedUser ? t("Compte : {email}", { email: signedUser.email }) : "";
+  $("#sign-in").disabled = sharingBusy || !supabaseClient;
+  $("#sign-out").disabled = sharingBusy;
+  $("#refresh-access").disabled = sharingBusy;
+  $("#house-select").disabled = sharingBusy;
+  $("#open-house").disabled = sharingBusy || households.length === 0;
+  $("#use-local").disabled = sharingBusy || sharingMode === "local";
+  const unavailable = sharingMode !== "shared" || sharingBusy || !store?.owned || store.closed || sharedStatus === "syncing";
+  $("#sync-house").disabled = unavailable;
+  $("#import-local").disabled = unavailable || !store.state || store.blocked || store.journal.imported || store.conflicts.length > 0;
+  $("#import-backup").disabled = sharingBusy || sharingMode !== "local";
+  $("#sharing-conflicts").hidden = !store?.conflicts.length;
+  $("#resolve-local").disabled = unavailable;
+  $("#resolve-remote").disabled = unavailable;
+  const list = $("#conflict-list");
+  list.replaceChildren();
+  for (const conflict of store?.conflicts ?? []) {
+    const details = makeElement("details");
+    const record = conflict.local ?? conflict.remote;
+    const name = record.task?.name ?? record.completions?.[0]?.name ?? record.start;
+    details.append(makeElement("summary", "", name));
+    for (const [label, version] of [[t("Votre version"), conflict.local], [t("Version partagée"), conflict.remote]]) {
+      details.append(makeElement("strong", "", label), makeElement("pre", "", version ? JSON.stringify(version, null, 2) : t("Supprimé")));
+    }
+    list.append(details);
+  }
+}
+
+async function fetchWithTimeout(input, options = {}) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (options.signal?.aborted) abort();
+  options.signal?.addEventListener("abort", abort, { once: true });
+  const timeout = setTimeout(abort, 15000);
+  try {
+    return await fetch(input, { ...options, signal: controller.signal, cache: "no-store" });
+  } finally {
+    clearTimeout(timeout);
+    options.signal?.removeEventListener("abort", abort);
+  }
+}
+
+async function queryResult(query) {
+  const result = await query;
+  if (result.error) throw Object.assign(new Error(result.error.message), { code: result.error.code, status: result.status });
+  return result.data;
+}
+
+function requireOnline() {
+  if (!navigator.onLine) throw Object.assign(new Error("Offline"), { code: "OFFLINE" });
+}
+
+function selectHouses() {
+  const select = $("#house-select");
+  select.replaceChildren();
+  for (const house of households) {
+    const option = makeElement("option", "", house.name);
+    option.value = house.id;
+    select.append(option);
+  }
+  if (selectedHouse && households.some((house) => house.id === selectedHouse.id)) select.value = selectedHouse.id;
+}
+
+function preferenceKey() { return `casa-active-house:${signedUser.id}`; }
+
+async function useLocalData() {
+  sharingGeneration += 1;
+  sharingBusy = true;
+  const previous = sharedStore;
+  sharedStore = null;
+  sharingMode = "local";
+  selectedHouse = null;
+  state = { version: 1, tasks: [], vacations: [], completions: [] };
+  storageBlocked = true;
+  taskDialog.close();
+  vacationDialog.close();
+  render();
+  updateSharing();
+  try {
+    await previous?.dispose();
+    const saved = localStorage.getItem(STORAGE_KEY);
+    state = saved === null ? { version: 1, tasks: [], vacations: [], completions: [] } : core.validateState(JSON.parse(saved));
+    storageBlocked = false;
+    $("#storage-error").hidden = true;
+  } catch (error) {
+    storageError(error, t("Impossible de lire les données locales. Aucune donnée existante ne sera remplacée."));
+  } finally {
+    sharingBusy = false;
+    render();
+    updateSharing();
+  }
+}
+
+async function openHouse(house) {
+  sharingGeneration += 1;
+  const generation = sharingGeneration;
+  sharingBusy = true;
+  const previous = sharedStore;
+  sharedStore = null;
+  sharingMode = "shared";
+  selectedHouse = house;
+  sharedStatus = "loading";
+  state = { version: 1, tasks: [], vacations: [], completions: [] };
+  storageBlocked = true;
+  taskDialog.close();
+  vacationDialog.close();
+  render();
+  updateSharing();
+  try {
+    await previous?.dispose();
+    if (generation !== sharingGeneration) return;
+    localStorage.setItem(preferenceKey(), JSON.stringify(house));
+    sharedStore = new sharing.SharedStore({
+      storage: localStorage, locks: navigator.locks,
+      userId: signedUser.id, houseId: house.id,
+      transport: {
+        read: (id) => { requireOnline(); return queryResult(supabaseClient.rpc("casa_read", { house: id })); },
+        write: (id, revision, next) => {
+          requireOnline();
+          return queryResult(supabaseClient.rpc("casa_save", { house: id, expected_revision: revision, new_state: next }));
+        },
+      },
+      onChange: (event) => {
+        if (generation !== sharingGeneration) return;
+        sharedStatus = event.status;
+        if (event.error) console.error("Synchronisation partagée échouée :", event.error);
+        if (event.state) {
+          const changed = !sharing.equal(state, event.state);
+          state = event.state;
+          storageBlocked = false;
+          $("#storage-error").hidden = true;
+          if (changed) render();
+        }
+        updateSharing();
+      },
+    });
+    await sharedStore.start();
+  } catch (error) {
+    console.error("Impossible d’ouvrir la maison :", error);
+    sharedStatus = "error";
+    sharingFeedback(error.code === "OTHER_WINDOW"
+      ? t("Cette maison est déjà ouverte dans une autre fenêtre de ce navigateur. Fermez-la puis réessayez ici.")
+      : error.code === "LOCKS_UNAVAILABLE"
+        ? t("Le partage nécessite un navigateur récent avec Web Locks, sur HTTPS ou localhost.")
+        : t("Maison non chargée : vérifiez le stockage et la configuration Supabase. Aucune donnée existante n’a été remplacée."), true);
+  } finally {
+    if (generation === sharingGeneration) {
+      sharingBusy = false;
+      updateSharing();
+    }
+  }
+}
+
+async function handleSession(session, force = false) {
+  if (!force && session?.user.id === signedUser?.id && signedUser) return;
+  const wasSignedIn = Boolean(signedUser);
+  await useLocalData();
+  signedUser = session?.user ?? null;
+  households = [];
+  sharingFeedback("");
+  selectHouses();
+  updateSharing();
+  if (!signedUser) {
+    if (wasSignedIn) sharingFeedback(t("Session fermée. Les données locales sont affichées ; reconnectez-vous pour retrouver votre maison."), true);
+    return;
+  }
+  const userId = signedUser.id;
+  try {
+    const saved = localStorage.getItem(preferenceKey());
+    const preference = saved === null ? null : JSON.parse(saved);
+    if (preference !== null && preference !== "local") {
+      sharing.cacheKey(userId, preference.id);
+      if (typeof preference.name !== "string") throw new Error("Invalid household preference");
+      households = [preference];
+      selectHouses();
+      await openHouse(preference);
+    }
+    requireOnline();
+    const available = await queryResult(supabaseClient.from("households").select("id,name").order("name"));
+    if (signedUser?.id !== userId) return;
+    if (!Array.isArray(available)) throw new Error("Invalid household list");
+    for (const house of available) {
+      sharing.cacheKey(userId, house.id);
+      if (typeof house.name !== "string") throw new Error("Invalid household name");
+    }
+    households = available;
+    selectHouses();
+    if (selectedHouse && !available.some((house) => house.id === selectedHouse.id)) {
+      sharedStore.blocked = true;
+      sharedStatus = "denied";
+    } else if (preference === null && available.length === 1) await openHouse(available[0]);
+    if (!available.length) sharingFeedback(t("Aucune maison accessible. Vérifiez votre inscription dans household_members avec l’administrateur Supabase."), true);
+    updateSharing();
+  } catch (error) {
+    console.error("Impossible de vérifier les maisons accessibles :", error);
+    sharingFeedback(!navigator.onLine
+      ? t("Hors ligne : accès non vérifié. Seule une copie partagée déjà chargée sur cet appareil peut être utilisée.")
+      : t("Impossible de vérifier l’accès aux maisons. Réessayez avec Actualiser l’accès."), true);
+    updateSharing();
+  }
+}
+
+function confirmContextChange() {
+  return !document.querySelector("dialog[open]") ||
+    confirm(t("Changer de maison fermera le formulaire. Les modifications non enregistrées seront perdues. Continuer ?"));
+}
+
+async function accountAction(action) {
+  try {
+    sharingBusy = true;
+    updateSharing();
+    await action();
+  } catch (error) {
+    console.error("Action de partage échouée :", error);
+    sharingFeedback(t("Action impossible. Vérifiez votre connexion, votre compte et le stockage du navigateur."), true);
+  } finally {
+    sharingBusy = false;
+    updateSharing();
+  }
+}
+
+$("#auth-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await accountAction(async () => {
+    const { data, error } = await supabaseClient.auth.signInWithPassword({
+      email: $("#auth-email").value.trim(), password: $("#auth-password").value,
+    });
+    if (error) {
+      console.error("Connexion refusée :", error);
+      sharingFeedback(t("Connexion impossible. Vérifiez l’adresse e-mail, le mot de passe et la connexion Internet."), true);
+      return;
+    }
+    await handleSession(data.session);
+  });
+  $("#auth-password").value = "";
+});
+
+$("#open-house").addEventListener("click", () => {
+  if (!confirmContextChange()) return;
+  const house = households.find((item) => item.id === $("#house-select").value);
+  if (house) accountAction(() => openHouse(house));
+});
+$("#use-local").addEventListener("click", () => {
+  if (!confirmContextChange()) return;
+  accountAction(async () => {
+    localStorage.setItem(preferenceKey(), JSON.stringify("local"));
+    await useLocalData();
+    sharingFeedback(t("Mode local activé. Les changements partagés en attente restent conservés pour votre compte sur cet appareil."));
+  });
+});
+$("#refresh-access").addEventListener("click", () => {
+  if (!confirmContextChange()) return;
+  accountAction(async () => {
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error) throw error;
+    await handleSession(data.session, true);
+  });
+});
+$("#sync-house").addEventListener("click", () => sharedStore?.sync());
+$("#import-local").addEventListener("click", () => accountAction(async () => {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  const local = saved === null ? { version: 1, tasks: [], vacations: [], completions: [] } : core.validateState(JSON.parse(saved));
+  if (!local.tasks.length && !local.vacations.length && !local.completions.length) {
+    sharingFeedback(t("Aucune donnée locale à importer."), true);
+    return;
+  }
+  if (!confirm(t("Ajouter une copie des données locales dans « {name} » ({tasks} tâche(s), {vacations} absence(s), {completions} réalisation(s)) ?\n\nLes données partagées ne seront pas remplacées. Ne faites cette importation qu’une fois pour éviter les doublons. Les données locales restent intactes.", {
+    name: selectedHouse.name, tasks: local.tasks.length, vacations: local.vacations.length, completions: local.completions.length,
+  }))) return;
+  sharedStore.saveLocal(sharing.importLocal(sharedStore.state, local), true);
+  sharingFeedback(t("Copie ajoutée sur cet appareil, en attente de synchronisation. Les données locales d’origine sont conservées."));
+  await sharedStore.sync();
+}));
+for (const choice of ["local", "remote"]) {
+  $(`#resolve-${choice}`).addEventListener("click", () => {
+    if (confirm(t("Appliquer cette version aux éléments en conflit ? Les autres changements seront conservés et fusionnés."))) sharedStore?.sync(choice);
+  });
+}
+$("#sign-out").addEventListener("click", () => {
+  if (!confirmContextChange() || !confirm(t("Se déconnecter et effacer les copies partagées de ce compte sur cet appareil, y compris les changements non synchronisés ? Exportez d’abord une sauvegarde si nécessaire. Les données locales et celles déjà sur Supabase restent intactes."))) return;
+  const userId = signedUser.id;
+  accountAction(async () => {
+    await sharedStore?.dispose();
+    const { error } = await supabaseClient.auth.signOut({ scope: "local" });
+    if (error) throw error;
+    await handleSession(null);
+    try {
+      const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+        .filter((key) => key?.startsWith(`casa-shared:${userId}:`));
+      for (const key of keys) {
+        await navigator.locks.request(key, { ifAvailable: true }, (lock) => {
+          if (!lock) throw new Error("Shared copy is still open in another window");
+          localStorage.removeItem(key);
+        });
+      }
+      localStorage.removeItem(`casa-active-house:${userId}`);
+    } catch (error) {
+      console.error("Copies partagées non effacées après déconnexion :", error);
+      sharingFeedback(t("Session fermée, mais certaines copies partagées n’ont pas pu être effacées. Fermez les autres fenêtres, puis reconnectez-vous et réessayez la déconnexion."), true);
+      return;
+    }
+    sharingFeedback(t("Déconnexion effectuée. Les copies partagées de ce compte ont été effacées de cet appareil."));
+  });
+});
+
+function initializeSharing() {
+  try {
+    const config = globalThis.CasaSupabaseConfig;
+    supabaseClient = globalThis.CasaSupabase.createClient(config.url, config.publishableKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+      global: { fetch: fetchWithTimeout },
+    });
+    supabaseClient.auth.onAuthStateChange((event, session) => {
+      if (["INITIAL_SESSION", "SIGNED_IN", "SIGNED_OUT"].includes(event)) {
+        // SDK callbacks must return before making another Auth request.
+        setTimeout(() => handleSession(session).catch((error) => {
+          console.error("Session de partage non initialisée :", error);
+          sharingBusy = false;
+          sharingFeedback(t("Initialisation du partage impossible. Rechargez Casa avec une connexion."), true);
+          updateSharing();
+        }), 0);
+      }
+    });
+  } catch (error) {
+    console.error("Partage non initialisé :", error);
+    sharingBusy = false;
+    sharingFeedback(t("Initialisation du partage impossible. Rechargez Casa avec une connexion."), true);
+  }
+  updateSharing();
+}
+
+function syncVisibleHouse() {
+  if (!document.hidden && navigator.onLine && !sharingBusy && sharedStore?.owned && !sharedStore.closed) sharedStore.sync();
+}
+setInterval(syncVisibleHouse, 15000);
+window.addEventListener("online", syncVisibleHouse);
+document.addEventListener("visibilitychange", syncVisibleHouse);
 
 let offlineRegistration = null;
 let reloadForUpdate = false;
@@ -749,4 +1179,5 @@ showView();
 render();
 updateStoragePersistence();
 prepareOfflineMode();
+initializeSharing();
 if (languageReadError) notify(t("Impossible de lire la langue enregistrée. Vérifiez les autorisations de stockage du navigateur."));
