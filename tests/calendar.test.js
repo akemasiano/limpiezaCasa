@@ -60,6 +60,47 @@ test("deleting a task keeps all its completions, including in backups", () => {
   assert.equal(deleted.completions[0].name, "Aspirateur");
 });
 
+test("completion authors use the manually configured first name without changing its spelling", () => {
+  for (const [prenom, name] of [
+    ["Marco", "Marco"],
+    ["  Ana  ", "Ana"],
+    ["marco", "marco"],
+    ["MARCO", "MARCO"],
+    ["Jean-Pierre", "Jean-Pierre"],
+    ["Élodie", "Élodie"],
+  ]) {
+    const completed = core.completeTask(state(), "t1", "2026-10-24", prenom);
+    assert.equal(completed.completions[0].completedBy, name);
+    assert.ok(!core.serializeBackup(completed).includes("@"));
+  }
+  for (const prenom of [null, undefined]) {
+    assert.equal(core.completeTask(state(), "t1", "2026-10-24", prenom).completions[0].completedBy, undefined);
+  }
+  for (const prenom of ["", " ", 42, {}, "a".repeat(255)]) {
+    assert.throws(() => core.completeTask(state(), "t1", "2026-10-24", prenom), /Personne ayant réalisé la tâche invalide/);
+  }
+});
+
+test("completion authors survive duplicates, date corrections, deletion and backup restoration", () => {
+  const original = state();
+  const first = core.completeTask(original, "t1", "2026-10-01", "Marco");
+  const duplicate = core.completeTask(first, "t1", "2026-10-01", "Ana");
+  assert.deepEqual(duplicate.completions, first.completions);
+  const second = core.completeTask(first, "t1", "2026-10-08", "Ana");
+  const corrected = core.saveTask(second, { ...second.tasks[0], lastDone: "2026-10-09" });
+  assert.deepEqual(corrected.completions.map(({ date, completedBy }) => [date, completedBy]), [
+    ["2026-10-01", "Marco"], ["2026-10-09", "Ana"],
+  ]);
+  const deleted = { ...corrected, tasks: [] };
+  assert.deepEqual(core.parseBackup(core.serializeBackup(deleted)).data, deleted);
+  assert.deepEqual(original.completions, []);
+  for (const completedBy of ["", " ", 42, {}, "a".repeat(255)]) {
+    const invalid = { ...first, completions: [{ ...first.completions[0], completedBy }] };
+    assert.throws(() => core.validateState(invalid));
+    assert.throws(() => core.serializeBackup(invalid));
+  }
+});
+
 test("manual last-date corrections affect only that occurrence and clearing removes it", () => {
   let current = core.completeTask(state(), "t1", "2026-10-01");
   current = core.completeTask(current, "t1", "2026-10-08");

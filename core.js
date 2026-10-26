@@ -91,11 +91,12 @@
     }
   }
 
-  function completionSnapshot(task, date) {
+  function completionSnapshot(task, date, completedBy = null) {
     return {
       taskId: task.id, date, name: task.name, room: task.room,
       frequency: task.frequency, frequencyUnit: task.frequencyUnit ?? "days",
       durationMinutes: task.durationMinutes ?? DEFAULT_DURATION_MINUTES,
+      ...(completedBy === null ? {} : { completedBy }),
     };
   }
 
@@ -131,6 +132,10 @@
         throw new Error("Réalisation invalide.");
       }
       validateTaskDetails(completion);
+      if (completion.completedBy !== undefined && completion.completedBy !== null &&
+          !validText(completion.completedBy, 254)) {
+        throw new Error("Personne ayant réalisé la tâche invalide.");
+      }
       dayNumber(completion.date);
       const key = JSON.stringify([completion.taskId, completion.date]);
       if (recorded.has(key)) throw new Error("Réalisation dupliquée.");
@@ -148,17 +153,21 @@
     };
   }
 
-  function completeTask(state, taskId, date) {
+  function completeTask(state, taskId, date, completedBy = null) {
     state = validateState(state);
     dayNumber(date);
     const task = state.tasks.find((item) => item.id === taskId);
     if (!task) throw new Error("Tâche introuvable.");
     if (state.vacations.some((vacation) => isAway(vacation, date))) throw new Error("Le suivi est en pause.");
+    if (completedBy !== null && !validText(completedBy, 254)) {
+      throw new Error("Personne ayant réalisé la tâche invalide.");
+    }
+    if (completedBy !== null) completedBy = completedBy.trim();
     const recorded = state.completions.some((entry) => entry.taskId === taskId && entry.date === date);
     return {
       ...state,
       tasks: state.tasks.map((item) => item.id === taskId ? { ...item, lastDone: date, lastSkipped: null } : item),
-      completions: recorded ? state.completions : [...state.completions, completionSnapshot(task, date)],
+      completions: recorded ? state.completions : [...state.completions, completionSnapshot(task, date, completedBy)],
     };
   }
 
@@ -237,8 +246,9 @@
       tasks: state.tasks.map(({ id, name, room, frequency, frequencyUnit, lastDone, durationMinutes, lastSkipped }) =>
         ({ id, name, room, frequency, frequencyUnit, lastDone, durationMinutes, lastSkipped })),
       vacations: state.vacations.map(({ id, start, end }) => ({ id, start, end })),
-      completions: state.completions.map(({ taskId, date, name, room, frequency, frequencyUnit, durationMinutes }) =>
-        ({ taskId, date, name, room, frequency, frequencyUnit, durationMinutes })),
+      completions: state.completions.map(({ taskId, date, name, room, frequency, frequencyUnit, durationMinutes, completedBy }) =>
+        ({ taskId, date, name, room, frequency, frequencyUnit, durationMinutes,
+          ...(completedBy == null ? {} : { completedBy }) })),
     };
   }
 

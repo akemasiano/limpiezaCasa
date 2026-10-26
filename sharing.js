@@ -124,6 +124,7 @@
     }
 
     get state() { return this.journal?.local ?? null; }
+    get prenom() { return this.journal?.prenom ?? null; }
     get pending() { return this.journal ? pendingCount(this.journal.base, this.journal.local) : 0; }
 
     emit(status, error = null) {
@@ -153,7 +154,9 @@
         if (saved !== null) {
           const journal = JSON.parse(saved);
           if (journal.version !== 1 || journal.userId !== this.userId || journal.houseId !== this.houseId ||
-              !Number.isSafeInteger(journal.revision) || journal.revision < 0 || typeof journal.imported !== "boolean") {
+              !Number.isSafeInteger(journal.revision) || journal.revision < 0 || typeof journal.imported !== "boolean" ||
+              (journal.prenom != null && (typeof journal.prenom !== "string" ||
+                !journal.prenom.trim() || journal.prenom.length > 254))) {
             throw failure("INVALID_CACHE");
           }
           this.journal = { ...journal, base: validateShared(journal.base), local: validateShared(journal.local) };
@@ -196,12 +199,14 @@
         const remote = await this.transport.read(this.houseId);
         if (this.closed) return false;
         if (!remote || !Number.isSafeInteger(remote.revision) || remote.revision < 0) throw failure("INVALID_REMOTE");
+        if (remote.prenom !== null && (typeof remote.prenom !== "string" ||
+            !remote.prenom.trim() || remote.prenom.length > 254)) throw failure("INVALID_REMOTE");
         remote.state = validateShared(remote.state);
         this.blocked = false;
         if (!this.journal) {
           this.persist({
             version: 1, userId: this.userId, houseId: this.houseId,
-            revision: remote.revision, base: remote.state, local: remote.state, imported: false,
+            revision: remote.revision, base: remote.state, local: remote.state, imported: false, prenom: remote.prenom,
           });
         }
         // A resolution only applies to the version actually shown to the user.
@@ -217,7 +222,7 @@
         this.conflicts = [];
         this.conflictRemote = null;
         if (equal(merged.state, remote.state)) {
-          this.persist({ ...this.journal, revision: remote.revision, base: remote.state, local: remote.state });
+          this.persist({ ...this.journal, revision: remote.revision, base: remote.state, local: remote.state, prenom: remote.prenom });
           this.emit("synced");
           return true;
         }
@@ -233,13 +238,13 @@
         // Edits made while the request was in flight remain in the durable journal.
         const rebased = mergeStates(localAtSubmit, this.journal.local, merged.state);
         if (rebased.conflicts.length) {
-          this.persist({ ...this.journal, revision, base: localAtSubmit });
+          this.persist({ ...this.journal, revision, base: localAtSubmit, prenom: remote.prenom });
           this.conflicts = rebased.conflicts;
-          this.conflictRemote = { revision, state: merged.state };
+          this.conflictRemote = { revision, state: merged.state, prenom: remote.prenom };
           this.emit("conflict");
           return false;
         }
-        this.persist({ ...this.journal, revision, base: merged.state, local: rebased.state });
+        this.persist({ ...this.journal, revision, base: merged.state, local: rebased.state, prenom: remote.prenom });
         choice = null;
         if (!this.pending) {
           this.emit("synced");

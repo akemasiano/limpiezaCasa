@@ -1,5 +1,17 @@
 begin;
 
+create table if not exists public.user_profiles (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  prenom text check (prenom is null or char_length(trim(prenom)) between 1 and 254)
+);
+
+insert into public.user_profiles (user_id)
+select id from auth.users
+on conflict (user_id) do nothing;
+
+alter table public.user_profiles enable row level security;
+revoke all privileges on public.user_profiles from public, anon, authenticated;
+
 alter table public.households
   add column if not exists revision bigint not null default 0;
 
@@ -21,6 +33,9 @@ create table if not exists public.completions (
 );
 
 alter table public.completions enable row level security;
+alter table public.completions
+  add column if not exists completed_by text
+    check (completed_by is null or char_length(trim(completed_by)) between 1 and 254);
 revoke all privileges on public.completions from anon, authenticated;
 grant select on public.completions to authenticated;
 
@@ -56,6 +71,7 @@ begin
 
   select jsonb_build_object(
     'revision', h.revision,
+    'prenom', (select p.prenom from public.user_profiles p where p.user_id = auth.uid()),
     'state', jsonb_build_object(
       'version', 1,
       'tasks', coalesce((
@@ -75,7 +91,7 @@ begin
         select jsonb_agg(jsonb_build_object(
           'taskId', c.task_id, 'date', c.date, 'name', c.name, 'room', c.room,
           'frequency', c.frequency, 'frequencyUnit', c.frequency_unit,
-          'durationMinutes', c.duration_minutes
+          'durationMinutes', c.duration_minutes, 'completedBy', c.completed_by
         ) order by c.task_id, c.date) from public.completions c where c.household_id = h.id
       ), '[]'::jsonb)
     )
@@ -151,13 +167,13 @@ begin
   );
 
   insert into public.completions (
-    household_id, task_id, date, name, room, frequency, frequency_unit, duration_minutes
+    household_id, task_id, date, name, room, frequency, frequency_unit, duration_minutes, completed_by
   )
   select house, c."taskId", c.date, c.name, c.room, c.frequency,
-    c."frequencyUnit", c."durationMinutes"
+    c."frequencyUnit", c."durationMinutes", c."completedBy"
   from jsonb_to_recordset(new_state->'completions') as c(
     "taskId" uuid, date date, name text, room text, frequency integer,
-    "frequencyUnit" text, "durationMinutes" integer
+    "frequencyUnit" text, "durationMinutes" integer, "completedBy" text
   );
 
   update public.households set revision = revision + 1 where id = house

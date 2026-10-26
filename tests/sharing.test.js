@@ -38,13 +38,13 @@ class Locks {
 
 function server(initial) {
   const remote = {
-    state: sharing.normalize(initial), revision: 0, reads: 0, writes: 0,
+    state: sharing.normalize(initial), revision: 0, reads: 0, writes: 0, prenom: "Marco",
     readFailure: null, writeFailure: null, afterWrite: null, beforeWrite: null,
   };
   remote.read = async () => {
     remote.reads += 1;
     if (remote.readFailure) throw remote.readFailure;
-    return structuredClone({ revision: remote.revision, state: remote.state });
+    return structuredClone({ revision: remote.revision, state: remote.state, prenom: remote.prenom });
   };
   remote.write = async (houseId, revision, next) => {
     remote.writes += 1;
@@ -178,6 +178,79 @@ test("two users merge disjoint simultaneous writes after a revision race", async
   await first.sync();
   assert.deepEqual(first.state, second.state);
   assert.notEqual(first.key, second.key);
+});
+
+test("shared completion authors survive offline persistence, synchronization and another user's edits", async (t) => {
+  const { remote, create } = fixture(t);
+  const first = create();
+  await first.start();
+  assert.equal(first.prenom, "Marco");
+  first.saveLocal(core.completeTask(first.state, id(1), "2026-10-24", first.prenom));
+  remote.readFailure = error("OFFLINE");
+  assert.equal(await first.sync(), false);
+  await first.dispose();
+  const reopened = create();
+  await reopened.start();
+  assert.equal(reopened.prenom, "Marco");
+  assert.equal(reopened.state.completions[0].completedBy, "Marco");
+  remote.readFailure = null;
+  assert.equal(await reopened.sync(), true);
+  const second = create({
+    userId: id(102),
+    transport: { read: async () => ({ ...await remote.read(), prenom: "Ana" }), write: remote.write },
+  });
+  await second.start();
+  assert.equal(second.prenom, "Ana");
+  second.saveLocal(core.completeTask(second.state, id(2), "2026-10-24", second.prenom));
+  assert.equal(await second.sync(), true);
+  assert.equal(await reopened.sync(), true);
+  assert.deepEqual(reopened.state.completions.map((entry) => entry.completedBy), ["Marco", "Ana"]);
+  assert.deepEqual(reopened.state, second.state);
+  const imported = sharing.importLocal(empty(), reopened.state, (() => {
+    let next = 10;
+    return () => id(next++);
+  })());
+  assert.deepEqual(imported.completions.map((entry) => entry.completedBy), ["Marco", "Ana"]);
+});
+
+test("refreshing a profile changes future authors without changing existing completions", async (t) => {
+  const { remote, create } = fixture(t);
+  const store = create();
+  await store.start();
+  store.saveLocal(core.completeTask(store.state, id(1), "2026-10-24", store.prenom));
+  await store.sync();
+  remote.prenom = "Marc";
+  await store.sync();
+  assert.equal(store.prenom, "Marc");
+  assert.equal(store.state.completions[0].completedBy, "Marco");
+  store.saveLocal(core.completeTask(store.state, id(1), "2026-10-25", store.prenom));
+  await store.sync();
+  assert.deepEqual(remote.state.completions.map((entry) => entry.completedBy), ["Marco", "Marc"]);
+  remote.prenom = null;
+  await store.sync();
+  assert.equal(store.prenom, null);
+});
+
+test("invalid remote profiles and malformed cached profiles are explicitly rejected", async (t) => {
+  const { remote, create, storage, events } = fixture(t);
+  const store = create();
+  for (const prenom of [undefined, "", " ", 42, {}, "a".repeat(255)]) {
+    remote.prenom = prenom;
+    if (!store.owned) await store.start();
+    else assert.equal(await store.sync(), false);
+    assert.equal(events.at(-1).error.code, "INVALID_REMOTE");
+    assert.equal(storage.getItem(store.key), null);
+  }
+  await store.dispose();
+  remote.prenom = "Marco";
+  const invalid = create();
+  const journal = JSON.stringify({
+    version: 1, userId: id(101), houseId: id(201), revision: 0,
+    base: empty(), local: empty(), imported: false, prenom: 42,
+  });
+  storage.setItem(invalid.key, journal);
+  await assert.rejects(invalid.start(), { code: "INVALID_CACHE" });
+  assert.equal(storage.getItem(invalid.key), journal);
 });
 
 test("offline edits survive closing, restart and reconnection", async (t) => {

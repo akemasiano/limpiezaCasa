@@ -231,6 +231,7 @@ function renderCalendar() {
     item.append(makeElement("span", "room-label", entry.room), makeElement("h3", "", entry.name));
     item.append(makeElement("p", "task-duration", t("Durée estimée : {count} min", { count: entry.durationMinutes })));
     item.append(makeElement("p", "hint", frequencyLabel(entry)));
+    item.append(makeElement("p", "hint", t("Réalisée par : {name}", { name: entry.completedBy ?? t("Non renseigné") })));
     list.append(item);
   }
 }
@@ -311,6 +312,10 @@ function render() {
     card.append(makeElement("span", `task-status ${taskDue ? "due" : "ok"}`, badge));
     const lastDone = task.lastDone === null ? t("Pas encore effectuée") : t("Dernier ménage : {date}", { date: formatDate(task.lastDone) });
     card.append(makeElement("p", "last-done", lastDone));
+    if (task.lastDone !== null) {
+      const completion = state.completions.find((entry) => entry.taskId === task.id && entry.date === task.lastDone);
+      card.append(makeElement("p", "hint", t("Réalisée par : {name}", { name: completion?.completedBy ?? t("Non renseigné") })));
+    }
     card.append(makeElement("p", "task-duration", t("Durée estimée : {count} min", { count: task.durationMinutes })));
     if (skipped) card.append(makeElement("p", "hint", t("Dernière occurrence ignorée : {date}", { date: formatDate(task.lastSkipped) })));
     const frequency = frequencyLabel(task);
@@ -332,8 +337,13 @@ function render() {
         notify(t("Terminez votre absence avant de valider le ménage."));
         return;
       }
-      if (save(core.completeTask(state, task.id, completionDate))) {
-        notify(t("{name} : c’est noté !", { name: task.name }));
+      try {
+        if (save(core.completeTask(state, task.id, completionDate, sharingMode === "shared" ? sharedStore?.prenom : null))) {
+          notify(t("{name} : c’est noté !", { name: task.name }));
+        }
+      } catch (error) {
+        console.error("Impossible de valider le ménage :", error);
+        notify(t("Impossible de valider le ménage. Vérifiez votre compte et réessayez."));
       }
     }, t("Marquer comme fait : {name}, {room}", { name: task.name, room: task.room }));
     complete.disabled = away || completedToday;

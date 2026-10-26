@@ -96,6 +96,43 @@ tâche : cette date est reprise avec les informations connues, mais les réalisa
 plus anciennes ne peuvent pas être reconstituées. L’historique est inclus dans les
 sauvegardes et, en maison partagée, synchronisé avec les autres membres.
 
+En maison partagée, **C’est fait** conserve aussi le prénom de la personne
+connectée, renseigné manuellement dans `public.user_profiles.prenom`.
+Le prénom saisi est utilisé tel quel (hors espaces de début et de fin),
+sans extraction depuis l’email. Seul ce prénom, pas l’email complet, est ajouté
+à la réalisation. Il apparaît sous le dernier ménage dans **Maison** et dans
+les détails du **Calendrier**, et reste conservé dans les sauvegardes et après
+une correction de date. Une nouvelle validation du même jour ne remplace pas
+la personne initiale. Les anciennes réalisations, le mode local et les dates
+saisies manuellement sans réalisation existante, ainsi que les comptes sans
+prénom renseigné, indiquent **Non renseigné** :
+leur auteur ne peut pas être reconstitué.
+
+Pour une installation Supabase existante, réexécuter
+[supabase/shared-house.sql](supabase/shared-house.sql) avant d’utiliser cette
+fonctionnalité : la migration crée les profils des comptes existants, ajoute
+`completed_by` et met à jour les fonctions de lecture et d’écriture,
+sans attribuer les anciennes réalisations.
+
+Dans le **Table Editor** Supabase, ouvrir `user_profiles` et remplir `prenom`
+pour chaque `user_id` (l’identifiant du compte dans **Authentication → Users**).
+Les profils ne sont modifiables que par l’administrateur. Pour identifier
+les lignes par email depuis le SQL Editor :
+
+```sql
+select u.email, p.user_id, p.prenom
+from public.user_profiles p
+join auth.users u on u.id = p.user_id
+order by u.email;
+```
+
+Après une modification, utiliser **Actualiser l’accès** dans Casa, ou attendre
+la prochaine synchronisation de la maison. Le prénom est conservé dans le cache
+du compte pour les validations hors ligne. Changer un prénom n’altère pas les
+réalisations déjà enregistrées. Pour un compte créé après la migration,
+ajouter son `user_id` dans `user_profiles` ou réexécuter la migration :
+les prénoms déjà saisis ne sont pas écrasés.
+
 ## Partager une maison avec Supabase
 
 ### Configuration
