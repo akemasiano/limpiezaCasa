@@ -3,6 +3,9 @@
 (() => {
   const STORAGE_KEY = "casa-language";
   const messages = Object.freeze({
+    "Limpieza": "Limpieza",
+    "Limpieza, accueil": "Limpieza, inicio",
+    "Limpieza, le ménage à votre rythme. Suivez vos tâches et mettez les compteurs en pause pendant les vacances.": "Limpieza a tu ritmo. Organiza tus tareas y pausa los contadores durante las vacaciones.",
     "Casa — Le ménage à votre rythme": "Casa — La limpieza a tu ritmo",
     "Un ménage à votre rythme. Suivez vos tâches et mettez les compteurs en pause pendant les vacances.": "La limpieza a tu ritmo. Organiza tus tareas y pausa los contadores durante las vacaciones.",
     "Casa, accueil": "Casa, inicio",
