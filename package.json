@@ -2,7 +2,7 @@
   "name": "limpieza-casa",
   "version": "1.0.0",
   "private": true,
-  "description": "Casa - PWA de suivi du menage, hors ligne et sans serveur.",
+  "description": "Limpieza - PWA de suivi du ménage, hors ligne et sans serveur.",
   "scripts": {
     "build": "esbuild supabase-client.js --bundle --minify --format=iife --platform=browser --target=es2020 --outfile=vendor/supabase.js",
     "test": "node --test",

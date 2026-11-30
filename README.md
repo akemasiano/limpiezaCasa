@@ -1,4 +1,4 @@
-# Casa — Le ménage à votre rythme
+# Limpieza — Le ménage à votre rythme
 
 PWA en français et en espagnol d’Espagne pour suivre le ménage de la maison, sans framework.
 Le mode local fonctionne sans compte ; une maison partagée utilise Supabase Auth et PostgreSQL.
