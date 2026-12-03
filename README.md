@@ -35,6 +35,16 @@ défaut. L’accueil indique le temps **restant aujourd’hui** : somme des dur�
 tâches à faire, toutes pièces confondues, indépendamment des filtres. Le total
 diminue lorsqu’une tâche est faite ou ignorée ; il vaut zéro pendant une absence.
 
+Quand la liste est vide, **Composer ma routine** ouvre des idées de tâches rangées
+par pièce. Sélectionner celles qui conviennent puis les ajouter ; elles démarrent
+sans historique et restent modifiables comme toute autre tâche.
+
+**Quick Qlean** demande le temps disponible, de 5 à 240 minutes, puis propose une
+sélection de tâches qui tient dans cette durée. Les tâches dues et celles dont au
+moins la moitié de la fréquence s’est écoulée passent en premier ; le retard est
+comparé à la fréquence de chaque tâche. Valider une tâche réduit le temps restant
+et actualise les suggestions. Une absence met la session en pause.
+
 **Ignorer cette fois** passe l’occurrence sans enregistrer de ménage : la date du
 dernier ménage reste inchangée, et le délai habituel redémarre aujourd’hui selon
 la fréquence choisie. Par exemple, une tâche hebdomadaire ignorée le 24 redevient à

@@ -29,6 +29,7 @@ i18n.applyTranslations(document, language);
 $("#language-select").value = language;
 const taskDialog = $("#task-dialog");
 const vacationDialog = $("#vacation-dialog");
+const starterDialog = $("#starter-dialog");
 let state = { version: 1, tasks: [], vacations: [], completions: [] };
 let storageBlocked = false;
 let editingId = null;
@@ -36,6 +37,7 @@ let notificationTimeout;
 let renderedDate;
 let calendarDate = core.today();
 let calendarView = "month";
+let quickSession = null;
 const dateFormatter = new Intl.DateTimeFormat(language, { day: "numeric", month: "short", year: "numeric" });
 
 $("#language-select").addEventListener("change", (event) => {
@@ -140,12 +142,180 @@ function actionButton(text, className, action, label) {
   return button;
 }
 
+const starterRecommendations = [
+  { room: "Cuisine", name: "Nettoyer le plan de travail", frequency: 1, frequencyUnit: "days", durationMinutes: 5 },
+  { room: "Cuisine", name: "Nettoyer la plaque de cuisson", frequency: 1, frequencyUnit: "weeks", durationMinutes: 10 },
+  { room: "Cuisine", name: "Nettoyer le réfrigérateur", frequency: 1, frequencyUnit: "months", durationMinutes: 15 },
+  { room: "Salle de bain", name: "Nettoyer le lavabo", frequency: 2, frequencyUnit: "days", durationMinutes: 5 },
+  { room: "Salle de bain", name: "Nettoyer les toilettes", frequency: 1, frequencyUnit: "weeks", durationMinutes: 8 },
+  { room: "Salle de bain", name: "Nettoyer la douche", frequency: 1, frequencyUnit: "weeks", durationMinutes: 12 },
+  { room: "Chambre", name: "Changer les draps", frequency: 2, frequencyUnit: "weeks", durationMinutes: 12 },
+  { room: "Chambre", name: "Dépoussiérer les surfaces", frequency: 1, frequencyUnit: "weeks", durationMinutes: 10 },
+  { room: "Chambre", name: "Aspirer le sol", frequency: 1, frequencyUnit: "weeks", durationMinutes: 12 },
+  { room: "Salon", name: "Ranger les surfaces", frequency: 1, frequencyUnit: "days", durationMinutes: 5 },
+  { room: "Salon", name: "Dépoussiérer les meubles", frequency: 1, frequencyUnit: "weeks", durationMinutes: 12 },
+  { room: "Salon", name: "Passer l’aspirateur", frequency: 1, frequencyUnit: "weeks", durationMinutes: 15 },
+  { room: "Entrée", name: "Nettoyer le sol", frequency: 1, frequencyUnit: "weeks", durationMinutes: 10 },
+  { room: "Buanderie", name: "Lancer une lessive", frequency: 1, frequencyUnit: "weeks", durationMinutes: 5 },
+];
+
+function renderStarterRecommendations() {
+  const list = $("#starter-task-list");
+  list.replaceChildren();
+  const groups = new Map();
+  for (const [index, recommendation] of starterRecommendations.entries()) {
+    if (!groups.has(recommendation.room)) groups.set(recommendation.room, []);
+    groups.get(recommendation.room).push({ index, recommendation });
+  }
+  for (const [room, entries] of groups) {
+    const group = makeElement("fieldset", "starter-room");
+    group.append(makeElement("legend", "", t(room)));
+    for (const { index, recommendation } of entries) {
+      const option = makeElement("label", "starter-task-option");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.name = "starter-task";
+      checkbox.value = String(index);
+      checkbox.checked = index === entries[0].index;
+      const details = makeElement("span", "starter-task-details");
+      details.append(makeElement("strong", "", t(recommendation.name)));
+      details.append(makeElement("span", "hint", `${frequencyLabel(recommendation)} · ${t("Durée estimée : {count} min", { count: recommendation.durationMinutes })}`));
+      option.append(checkbox, details);
+      group.append(option);
+    }
+    list.append(group);
+  }
+}
+
+$("#open-starter").addEventListener("click", () => {
+  renderStarterRecommendations();
+  starterDialog.showModal();
+});
+
+$("#starter-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const selected = new FormData(event.currentTarget).getAll("starter-task");
+  if (!selected.length) {
+    notify(t("Choisissez au moins une tâche pour créer votre routine."));
+    return;
+  }
+  const tasks = selected.map((index) => {
+    const recommendation = starterRecommendations[Number(index)];
+    return {
+      id: crypto.randomUUID(), name: t(recommendation.name), room: t(recommendation.room),
+      frequency: recommendation.frequency, frequencyUnit: recommendation.frequencyUnit,
+      durationMinutes: recommendation.durationMinutes, lastDone: null, lastSkipped: null,
+    };
+  });
+  if (save({ ...state, tasks: [...state.tasks, ...tasks] })) {
+    starterDialog.close();
+    notify(t("{count} tâches ajoutées. Ajustez-les à votre rythme.", { count: tasks.length }));
+  }
+});
+
 function frequencyLabel(task) {
   const unit = task.frequencyUnit ?? "days";
   if (unit === "months") return task.frequency === 1 ? t("Chaque mois") : t("Tous les {count} mois", { count: task.frequency });
   if (unit === "weeks") return task.frequency === 1 ? t("Chaque semaine") : t("Toutes les {count} semaines", { count: task.frequency });
   return task.frequency === 1 ? t("Chaque jour") : t("Tous les {count} jours", { count: task.frequency });
 }
+
+function renderQuickSession() {
+  if (!quickSession) return;
+  const summary = $("#quick-qlean-summary");
+  const list = $("#quick-qlean-list");
+  const date = core.today();
+  summary.hidden = false;
+  list.replaceChildren();
+  list.hidden = true;
+
+  if (state.vacations.some((vacation) => core.isAway(vacation, date))) {
+    summary.textContent = t("Le suivi est en pause pendant votre absence.");
+    return;
+  }
+  if (!state.tasks.length) {
+    summary.textContent = t("Créez d’abord votre routine pour recevoir des suggestions.");
+    return;
+  }
+  if (quickSession.remaining <= 0) {
+    summary.textContent = t("Votre Quick Qlean est terminé. Bien joué !");
+    return;
+  }
+
+  const candidates = state.tasks
+    .filter((task) => !quickSession.done.has(task.id) && task.lastDone !== date)
+    .map((task) => {
+      const status = core.taskStatus(task, date, state.vacations);
+      const interval = core.intervalDays(task, date);
+      const urgency = status.elapsed === null ? Number.POSITIVE_INFINITY : status.elapsed / interval;
+      return { task, status, interval, urgency };
+    })
+    .filter(({ status, urgency }) => status.elapsed === null || urgency >= 0.5)
+    .sort((a, b) => b.urgency - a.urgency || b.status.due - a.status.due ||
+      a.task.durationMinutes - b.task.durationMinutes ||
+      a.task.room.localeCompare(b.task.room, language) || a.task.name.localeCompare(b.task.name, language));
+
+  const plan = [];
+  let timeLeft = quickSession.remaining;
+  for (const candidate of candidates) {
+    if (candidate.task.durationMinutes <= timeLeft) {
+      plan.push(candidate);
+      timeLeft -= candidate.task.durationMinutes;
+    }
+  }
+  const used = quickSession.remaining - timeLeft;
+  if (!plan.length) {
+    const shortest = candidates.length ? Math.min(...candidates.map(({ task }) => task.durationMinutes)) : null;
+    summary.textContent = shortest
+      ? t("La tâche à rattraper la plus courte prend {count} min, au-delà de votre temps restant.", { count: shortest })
+      : t("Aucune tâche n’est à rattraper pour le moment.");
+    return;
+  }
+
+  summary.textContent = t("{tasks} tâches proposées · environ {minutes} min sur {available} min disponibles.", {
+    tasks: plan.length, minutes: used, available: quickSession.remaining,
+  });
+  for (const { task, status } of plan) {
+    const row = makeElement("li", "quick-qlean-item");
+    const details = makeElement("div", "quick-qlean-task");
+    details.append(makeElement("span", "room-label", task.room), makeElement("strong", "", task.name));
+    const stateLabel = status.due ? t("À faire") : t("Bientôt due");
+    details.append(makeElement("span", "hint", `${t("Durée estimée : {count} min", { count: task.durationMinutes })} · ${stateLabel}`));
+    const complete = actionButton(t("Fait"), "complete-button", () => {
+      const current = state.tasks.find((item) => item.id === task.id);
+      if (!current || current.lastDone === core.today() || state.vacations.some((vacation) => core.isAway(vacation, core.today()))) {
+        renderQuickSession();
+        return;
+      }
+      try {
+        if (save(core.completeTask(state, task.id, core.today(), sharingMode === "shared" ? sharedStore?.prenom : null))) {
+          quickSession.done.add(task.id);
+          quickSession.remaining = Math.max(0, quickSession.remaining - task.durationMinutes);
+          renderQuickSession();
+          notify(t("{name} : c’est noté !", { name: task.name }));
+        }
+      } catch (error) {
+        console.error("Impossible de valider le ménage pendant Quick Qlean :", error);
+        notify(t("Impossible de valider le ménage. Vérifiez votre compte et réessayez."));
+      }
+    }, t("Marquer comme fait : {name}, {room}", { name: task.name, room: task.room }));
+    complete.disabled = task.lastDone === date;
+    row.append(details, complete);
+    list.append(row);
+  }
+  list.hidden = false;
+}
+
+$("#quick-qlean-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const available = Number($("#quick-qlean-minutes").value);
+  if (!Number.isInteger(available) || available < 5 || available > 240) {
+    $("#quick-qlean-minutes").reportValidity();
+    return;
+  }
+  quickSession = { budget: available, remaining: available, done: new Set() };
+  renderQuickSession();
+});
 
 function showView(focus = false) {
   const requested = location.hash.slice(1);
@@ -375,9 +545,10 @@ function render() {
   }
   $("#empty-state").hidden = filtered.length !== 0;
   $("#empty-title").textContent = t(state.tasks.length ? "Rien à afficher ici." : "Bienvenue chez vous.");
-  $("#empty-text").textContent = t(state.tasks.length ? "Essayez un autre filtre, ou profitez de votre maison." : "Ajoutez votre première tâche ou démarrez avec quelques idées modifiables.");
-  $("#add-examples").hidden = state.tasks.length !== 0;
+  $("#empty-text").textContent = t(state.tasks.length ? "Essayez un autre filtre, ou profitez de votre maison." : "Choisissez des tâches suggérées pour créer votre première routine. Vous pourrez tout modifier ensuite.");
+  $("#open-starter").hidden = state.tasks.length !== 0;
   renderCalendar();
+  renderQuickSession();
 }
 
 const frequencyOptions = {
@@ -544,15 +715,6 @@ $("#vacation-form").addEventListener("submit", (event) => {
 document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => button.closest("dialog").close()));
 $("#room-filter").addEventListener("change", render);
 $("#status-filter").addEventListener("change", render);
-$("#add-examples").addEventListener("click", () => {
-  const examples = [
-    ["Passer l’aspirateur", "Salon", 7],
-    ["Nettoyer le plan de travail", "Cuisine", 1],
-    ["Nettoyer les sanitaires", "Salle de bain", 7],
-    ["Changer les draps", "Chambre", 14],
-  ].map(([name, room, frequency]) => ({ id: crypto.randomUUID(), name: t(name), room: t(room), frequency, lastDone: null }));
-  if (save({ ...state, tasks: [...state.tasks, ...examples] })) notify(t("Quelques idées ajoutées. Adaptez-les à votre maison."));
-});
 
 function backupFeedback(text, error = false) {
   const feedback = $("#backup-feedback");

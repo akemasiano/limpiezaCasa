@@ -64,6 +64,24 @@
           <strong id="stat-duration">0 min</strong>
           <span id="duration-context">Restantes aujourd’hui · toutes les pièces, indépendamment des filtres.</span>
         </div>
+        <section class="quick-qlean card" data-view="maison" aria-labelledby="quick-qlean-title">
+          <div class="quick-qlean-heading">
+            <div>
+              <p class="eyebrow">UNE PETITE SESSION, À VOTRE RYTHME</p>
+              <h2 id="quick-qlean-title">Quick Qlean</h2>
+              <p class="hint">Indiquez le temps dont vous disposez. Les tâches dues ou longtemps sans ménage passeront d’abord.</p>
+            </div>
+            <form id="quick-qlean-form" class="quick-qlean-form">
+              <label for="quick-qlean-minutes">Mon temps disponible (minutes)</label>
+              <div class="quick-qlean-controls">
+                <input id="quick-qlean-minutes" type="number" min="5" max="240" step="5" value="15" required inputmode="numeric">
+                <button class="primary" type="submit">Composer ma session</button>
+              </div>
+            </form>
+          </div>
+          <p id="quick-qlean-summary" class="quick-qlean-summary" role="status" hidden></p>
+          <ol id="quick-qlean-list" class="quick-qlean-list" hidden></ol>
+        </section>
         <section id="maison" data-view="maison" class="tasks-section" aria-labelledby="tasks-title">
           <div class="section-heading tasks-heading">
             <h2 id="tasks-title">Mes tâches</h2>
@@ -75,8 +93,8 @@
           <div id="task-list" class="task-list"></div>
           <div id="empty-state" class="empty card" hidden>
             <h3 id="empty-title">Bienvenue chez vous.</h3>
-            <p id="empty-text">Ajoutez votre première tâche ou démarrez avec quelques idées modifiables.</p>
-            <button type="button" class="secondary" id="add-examples">Ajouter des exemples</button>
+            <p id="empty-text">Choisissez des tâches suggérées pour créer votre première routine. Vous pourrez tout modifier ensuite.</p>
+            <button type="button" class="primary" id="open-starter">Composer ma routine</button>
           </div>
         </section>
         <section id="calendrier" data-view="calendrier" class="calendar-section" aria-labelledby="calendar-title" hidden>
@@ -225,6 +243,14 @@
         <label>Retour<input id="vacation-end" name="end" type="date" required></label>
         <p class="hint">La pause démarre à la date de départ et se termine à la date de retour, même si l’application est fermée. Les absences qui se chevauchent ne sont comptées qu’une fois.</p>
         <button type="submit" class="primary full-width">Programmer la pause</button>
+      </form>
+    </dialog>
+    <dialog id="starter-dialog" aria-labelledby="starter-dialog-title">
+      <form id="starter-form">
+        <div class="section-heading"><h2 id="starter-dialog-title">Créer ma routine</h2><button type="button" class="icon-button" data-close aria-label="Fermer">×</button></div>
+        <p class="hint">Une tâche de base par pièce est déjà sélectionnée. Cochez les autres idées qui vous conviennent ; vous pourrez tout modifier ensuite.</p>
+        <div id="starter-task-list" class="starter-task-list"></div>
+        <div class="dialog-actions"><button type="button" class="secondary" data-close>Annuler</button><button type="submit" class="primary">Ajouter les tâches choisies</button></div>
       </form>
     </dialog>
   </body>
