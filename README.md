@@ -38,8 +38,10 @@ tâches à faire, toutes pièces confondues, indépendamment des filtres. Le tot
 diminue lorsqu’une tâche est faite ou ignorée ; il vaut zéro pendant une absence.
 
 Quand la liste est vide, **Composer ma routine** ouvre des idées de tâches rangées
-par pièce. Sélectionner celles qui conviennent puis les ajouter ; elles démarrent
-sans historique et restent modifiables comme toute autre tâche.
+par pièce. Le même catalogue reste accessible depuis **Ajouter des suggestions**
+dans la liste des tâches ; les suggestions déjà ajoutées sont signalées. Sélectionner
+celles qui conviennent puis les ajouter ; elles démarrent sans historique et restent
+modifiables comme toute autre tâche.
 
 **Quick Qlean** demande le temps disponible, de 5 à 240 minutes, puis propose une
 sélection de tâches qui tient dans cette durée. Les tâches dues et celles dont au

@@ -180,6 +180,11 @@ const starterRecommendations = [
 function renderStarterRecommendations() {
   const list = $("#starter-task-list");
   list.replaceChildren();
+  const isAlreadyAdded = (recommendation) => {
+    const names = new Set([recommendation.name, t(recommendation.name)]);
+    const rooms = new Set([recommendation.room, t(recommendation.room)]);
+    return state.tasks.some((task) => names.has(task.name) && rooms.has(task.room));
+  };
   const groups = new Map();
   for (const [index, recommendation] of starterRecommendations.entries()) {
     if (!groups.has(recommendation.room)) groups.set(recommendation.room, []);
@@ -188,16 +193,20 @@ function renderStarterRecommendations() {
   for (const [room, entries] of groups) {
     const group = makeElement("fieldset", "starter-room");
     group.append(makeElement("legend", "", t(room)));
+    const firstAvailable = entries.find(({ recommendation }) => !isAlreadyAdded(recommendation))?.index;
     for (const { index, recommendation } of entries) {
+      const alreadyAdded = isAlreadyAdded(recommendation);
       const option = makeElement("label", "starter-task-option");
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.name = "starter-task";
       checkbox.value = String(index);
-      checkbox.checked = index === entries[0].index;
+      checkbox.checked = !alreadyAdded && index === firstAvailable;
+      checkbox.disabled = alreadyAdded;
       const details = makeElement("span", "starter-task-details");
       details.append(makeElement("strong", "", t(recommendation.name)));
       details.append(makeElement("span", "hint", `${frequencyLabel(recommendation)} · ${t("Durée estimée : {count} min", { count: recommendation.durationMinutes })}`));
+      if (alreadyAdded) details.append(makeElement("span", "hint", t("Déjà dans votre liste")));
       option.append(checkbox, details);
       group.append(option);
     }
@@ -205,10 +214,13 @@ function renderStarterRecommendations() {
   }
 }
 
-$("#open-starter").addEventListener("click", () => {
+function openStarterCatalog() {
   renderStarterRecommendations();
   starterDialog.showModal();
-});
+}
+
+$("#open-starter").addEventListener("click", openStarterCatalog);
+$("#open-starter-library").addEventListener("click", openStarterCatalog);
 
 $("#starter-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -219,13 +231,21 @@ $("#starter-form").addEventListener("submit", (event) => {
   }
   const tasks = selected.map((index) => {
     const recommendation = starterRecommendations[Number(index)];
+    const names = new Set([recommendation.name, t(recommendation.name)]);
+    const rooms = new Set([recommendation.room, t(recommendation.room)]);
+    if (state.tasks.some((task) => names.has(task.name) && rooms.has(task.room))) return null;
     return {
       id: crypto.randomUUID(), name: t(recommendation.name), room: t(recommendation.room),
       frequency: recommendation.frequency, frequencyUnit: recommendation.frequencyUnit,
       durationMinutes: recommendation.durationMinutes, lastDone: null, lastSkipped: null,
       ...(recommendation.monthDay === undefined ? {} : { monthDay: recommendation.monthDay }),
     };
-  });
+  }).filter(Boolean);
+  if (!tasks.length) {
+    notify(t("Ces suggestions sont déjà dans votre liste."));
+    renderStarterRecommendations();
+    return;
+  }
   if (save({ ...state, tasks: [...state.tasks, ...tasks] })) {
     starterDialog.close();
     notify(t("{count} tâches ajoutées. Ajustez-les à votre rythme.", { count: tasks.length }));
@@ -569,6 +589,7 @@ function render() {
   $("#empty-title").textContent = t(state.tasks.length ? "Rien à afficher ici." : "Bienvenue chez vous.");
   $("#empty-text").textContent = t(state.tasks.length ? "Essayez un autre filtre, ou profitez de votre maison." : "Choisissez des tâches suggérées pour créer votre première routine. Vous pourrez tout modifier ensuite.");
   $("#open-starter").hidden = state.tasks.length !== 0;
+  $("#open-starter-library").hidden = state.tasks.length === 0;
   renderCalendar();
   renderQuickSession();
 }
