@@ -27,7 +27,9 @@ occurrence ignorée, au même numéro de jour ou au dernier jour du mois cible :
 le 31 janvier + 1 mois donne le 28 février (29 en année bissextile), et + 2 mois
 donne le 31 mars. Les absences repoussent l’échéance d’autant de jours, sans
 compter deux fois les absences qui se chevauchent. Une nouvelle validation ou
-une occurrence ignorée redémarre le calcul depuis sa propre date.
+une occurrence ignorée redémarre le calcul depuis sa propre date. Pour une
+fréquence mensuelle, on peut aussi fixer un jour du mois ; s’il n’existe pas,
+le dernier jour du mois est retenu.
 
 Chaque tâche a une **durée estimée en minutes**, modifiable entre 1 et 1440 minutes.
 Les tâches existantes et les anciennes sauvegardes reçoivent **15 minutes** par

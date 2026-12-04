@@ -228,6 +228,10 @@
             <button type="button" class="secondary" id="frequency-increase" aria-label="Augmenter la fréquence">+</button>
           </div>
         </div>
+        <div id="frequency-anchor-control" hidden>
+          <label for="task-month-day">Jour du mois (facultatif)<input id="task-month-day" type="number" min="1" max="31" step="1" inputmode="numeric"></label>
+          <p class="hint">Si ce jour n’existe pas dans un mois, la tâche est prévue le dernier jour de ce mois.</p>
+        </div>
         <p class="hint">Les jours et semaines comptent les jours de présence. Les mois sont calendaires, avec ajustement en fin de mois. Les absences repoussent les échéances.</p>
         <label>Durée estimée (minutes)<input id="task-duration" name="durationMinutes" type="number" min="1" max="1440" step="1" value="15" required inputmode="numeric"></label>
         <label>Dernier ménage <span class="label-hint">(facultatif)</span><input id="task-last-done" name="lastDone" type="date"></label>

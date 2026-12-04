@@ -57,7 +57,7 @@
     target.setUTCMonth(target.getUTCMonth() + task.frequency);
     const monthEnd = new Date(target);
     monthEnd.setUTCMonth(monthEnd.getUTCMonth() + 1, 0);
-    target.setUTCDate(Math.min(start.getUTCDate(), monthEnd.getUTCDate()));
+    target.setUTCDate(Math.min(task.monthDay ?? start.getUTCDate(), monthEnd.getUTCDate()));
     return (target - start) / DAY;
   }
 
@@ -85,6 +85,10 @@
         !Number.isInteger(task.frequency) || task.frequency < 1 || task.frequency > FREQUENCY_LIMITS[unit]) {
       throw new Error("Tâche invalide.");
     }
+    if (task.monthDay !== undefined && task.monthDay !== null &&
+        (unit !== "months" || !Number.isInteger(task.monthDay) || task.monthDay < 1 || task.monthDay > 31)) {
+      throw new Error("Jour du mois invalide.");
+    }
     if (task.durationMinutes !== undefined &&
         (!Number.isInteger(task.durationMinutes) || task.durationMinutes < 1 || task.durationMinutes > 1440)) {
       throw new Error("La durée estimée doit être un nombre entier de minutes entre 1 et 1440.");
@@ -96,6 +100,7 @@
       taskId: task.id, date, name: task.name, room: task.room,
       frequency: task.frequency, frequencyUnit: task.frequencyUnit ?? "days",
       durationMinutes: task.durationMinutes ?? DEFAULT_DURATION_MINUTES,
+      ...(task.monthDay == null ? {} : { monthDay: task.monthDay }),
       ...(completedBy === null ? {} : { completedBy }),
     };
   }
@@ -243,11 +248,13 @@
     state = validateState(state);
     return {
       version: 1,
-      tasks: state.tasks.map(({ id, name, room, frequency, frequencyUnit, lastDone, durationMinutes, lastSkipped }) =>
-        ({ id, name, room, frequency, frequencyUnit, lastDone, durationMinutes, lastSkipped })),
+      tasks: state.tasks.map(({ id, name, room, frequency, frequencyUnit, lastDone, durationMinutes, lastSkipped, monthDay }) =>
+        ({ id, name, room, frequency, frequencyUnit, lastDone, durationMinutes, lastSkipped,
+          ...(monthDay == null ? {} : { monthDay }) })),
       vacations: state.vacations.map(({ id, start, end }) => ({ id, start, end })),
-      completions: state.completions.map(({ taskId, date, name, room, frequency, frequencyUnit, durationMinutes, completedBy }) =>
+      completions: state.completions.map(({ taskId, date, name, room, frequency, frequencyUnit, durationMinutes, monthDay, completedBy }) =>
         ({ taskId, date, name, room, frequency, frequencyUnit, durationMinutes,
+          ...(monthDay == null ? {} : { monthDay }),
           ...(completedBy == null ? {} : { completedBy }) })),
     };
   }

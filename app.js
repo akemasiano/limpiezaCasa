@@ -144,19 +144,37 @@ function actionButton(text, className, action, label) {
 
 const starterRecommendations = [
   { room: "Cuisine", name: "Nettoyer le plan de travail", frequency: 1, frequencyUnit: "days", durationMinutes: 5 },
+  { room: "Cuisine", name: "Nettoyer l’étagère ouverte", frequency: 3, frequencyUnit: "months", monthDay: 30, durationMinutes: 13 },
+  { room: "Cuisine", name: "Nettoyer et ranger le placard sous l’évier", frequency: 3, frequencyUnit: "months", monthDay: 6, durationMinutes: 12 },
   { room: "Cuisine", name: "Nettoyer la plaque de cuisson", frequency: 1, frequencyUnit: "weeks", durationMinutes: 10 },
   { room: "Cuisine", name: "Nettoyer le réfrigérateur", frequency: 1, frequencyUnit: "months", durationMinutes: 15 },
-  { room: "Salle de bain", name: "Nettoyer le lavabo", frequency: 2, frequencyUnit: "days", durationMinutes: 5 },
-  { room: "Salle de bain", name: "Nettoyer les toilettes", frequency: 1, frequencyUnit: "weeks", durationMinutes: 8 },
-  { room: "Salle de bain", name: "Nettoyer la douche", frequency: 1, frequencyUnit: "weeks", durationMinutes: 12 },
-  { room: "Chambre", name: "Changer les draps", frequency: 2, frequencyUnit: "weeks", durationMinutes: 12 },
+  { room: "Salle de bain", name: "Nettoyage approfondi des joints et du carrelage", frequency: 1, frequencyUnit: "months", durationMinutes: 20 },
+  { room: "Salle de bain", name: "Nettoyer l’évacuation de la douche", frequency: 1, frequencyUnit: "months", durationMinutes: 10 },
+  { room: "Salle de bain", name: "Nettoyer les miroirs", frequency: 1, frequencyUnit: "weeks", durationMinutes: 5 },
+  { room: "Salle de bain", name: "Nettoyer les lavabos", frequency: 3, frequencyUnit: "days", durationMinutes: 5 },
+  { room: "Salle de bain", name: "Nettoyer les toilettes", frequency: 1, frequencyUnit: "weeks", durationMinutes: 7 },
+  { room: "Salle de bain", name: "Nettoyer la douche / baignoire", frequency: 1, frequencyUnit: "weeks", durationMinutes: 8 },
+  { room: "Salle de bain", name: "Changer les serviettes de visage et de mains", frequency: 1, frequencyUnit: "weeks", durationMinutes: 3 },
+  { room: "Chambre", name: "Changer les draps", frequency: 1, frequencyUnit: "weeks", durationMinutes: 10 },
+  { room: "Chambre", name: "Faire le lit", frequency: 1, frequencyUnit: "days", durationMinutes: 3 },
+  { room: "Chambre", name: "Changer les housses de matelas et d’oreiller", frequency: 2, frequencyUnit: "months", monthDay: 10, durationMinutes: 4 },
   { room: "Chambre", name: "Dépoussiérer les surfaces", frequency: 1, frequencyUnit: "weeks", durationMinutes: 10 },
   { room: "Chambre", name: "Aspirer le sol", frequency: 1, frequencyUnit: "weeks", durationMinutes: 12 },
-  { room: "Salon", name: "Ranger les surfaces", frequency: 1, frequencyUnit: "days", durationMinutes: 5 },
-  { room: "Salon", name: "Dépoussiérer les meubles", frequency: 1, frequencyUnit: "weeks", durationMinutes: 12 },
+  { room: "Salon", name: "Ranger le désordre visible", frequency: 2, frequencyUnit: "days", durationMinutes: 5 },
+  { room: "Salon", name: "Regonfler les coussins / plier les plaids", frequency: 3, frequencyUnit: "days", durationMinutes: 3 },
+  { room: "Salon", name: "Nettoyer les fenêtres / vitres", frequency: 1, frequencyUnit: "months", durationMinutes: 15 },
+  { room: "Salon", name: "Dépoussiérer les surfaces", frequency: 1, frequencyUnit: "weeks", durationMinutes: 8 },
   { room: "Salon", name: "Passer l’aspirateur", frequency: 1, frequencyUnit: "weeks", durationMinutes: 15 },
   { room: "Entrée", name: "Nettoyer le sol", frequency: 1, frequencyUnit: "weeks", durationMinutes: 10 },
-  { room: "Buanderie", name: "Lancer une lessive", frequency: 1, frequencyUnit: "weeks", durationMinutes: 5 },
+  { room: "Sols et général", name: "Dépoussiérer les surfaces communes", frequency: 1, frequencyUnit: "weeks", durationMinutes: 10 },
+  { room: "Sols et général", name: "Nettoyer les poignées de portes et placards, interrupteurs, prises et mécanismes", frequency: 2, frequencyUnit: "weeks", durationMinutes: 13 },
+  { room: "Sols et général", name: "Aérer les pièces", frequency: 1, frequencyUnit: "days", durationMinutes: 3 },
+  { room: "Bureau", name: "Ranger le bureau", frequency: 3, frequencyUnit: "days", durationMinutes: 5 },
+  { room: "Bureau", name: "Dépoussiérer le bureau et les étagères", frequency: 1, frequencyUnit: "weeks", durationMinutes: 8 },
+  { room: "Bureau", name: "Nettoyer le clavier et la souris", frequency: 2, frequencyUnit: "weeks", durationMinutes: 5 },
+  { room: "Buanderie", name: "Faire une lessive", frequency: 1, frequencyUnit: "weeks", durationMinutes: 20 },
+  { room: "Buanderie", name: "Plier et ranger le linge", frequency: 1, frequencyUnit: "weeks", durationMinutes: 15 },
+  { room: "Buanderie", name: "Nettoyer la machine à laver et l’étagère", frequency: 3, frequencyUnit: "months", monthDay: 6, durationMinutes: 12 },
 ];
 
 function renderStarterRecommendations() {
@@ -205,6 +223,7 @@ $("#starter-form").addEventListener("submit", (event) => {
       id: crypto.randomUUID(), name: t(recommendation.name), room: t(recommendation.room),
       frequency: recommendation.frequency, frequencyUnit: recommendation.frequencyUnit,
       durationMinutes: recommendation.durationMinutes, lastDone: null, lastSkipped: null,
+      ...(recommendation.monthDay === undefined ? {} : { monthDay: recommendation.monthDay }),
     };
   });
   if (save({ ...state, tasks: [...state.tasks, ...tasks] })) {
@@ -215,7 +234,10 @@ $("#starter-form").addEventListener("submit", (event) => {
 
 function frequencyLabel(task) {
   const unit = task.frequencyUnit ?? "days";
-  if (unit === "months") return task.frequency === 1 ? t("Chaque mois") : t("Tous les {count} mois", { count: task.frequency });
+  if (unit === "months") {
+    const interval = task.frequency === 1 ? t("Chaque mois") : t("Tous les {count} mois", { count: task.frequency });
+    return task.monthDay ? `${interval} · ${t("le {count} du mois", { count: task.monthDay })}` : interval;
+  }
   if (unit === "weeks") return task.frequency === 1 ? t("Chaque semaine") : t("Toutes les {count} semaines", { count: task.frequency });
   return task.frequency === 1 ? t("Chaque jour") : t("Tous les {count} jours", { count: task.frequency });
 }
@@ -574,6 +596,7 @@ function updateFrequencyControls() {
   const { frequencyUnit, frequency, variable } = selectedFrequency();
   const input = $("#task-frequency");
   $("#frequency-adjustment").hidden = !variable;
+  $("#frequency-anchor-control").hidden = frequencyUnit !== "months";
   input.disabled = !variable;
   input.max = core.FREQUENCY_LIMITS[frequencyUnit];
   $("#frequency-quantity-label").textContent = t({ days: "Nombre de jours", weeks: "Nombre de semaines", months: "Nombre de mois" }[frequencyUnit]);
@@ -614,6 +637,7 @@ function openTask(task = null) {
     : count === 1 ? { days: "daily", weeks: "weekly", months: "monthly" }[unit] : unit;
   $(`#task-form input[name=frequencyType][value="${type}"]`).checked = true;
   $("#task-frequency").value = frequencyOptions[type].count === undefined ? count : 2;
+  $("#task-month-day").value = task?.monthDay ?? "";
   updateFrequencyControls();
   $("#task-duration").value = task?.durationMinutes ?? core.DEFAULT_DURATION_MINUTES;
   $("#task-last-done").value = task?.lastDone ?? "";
@@ -652,9 +676,16 @@ $("#task-form").addEventListener("submit", (event) => {
     notify(t("Indiquez une durée entière entre 1 et 1440 minutes."));
     return;
   }
+  const monthDayText = $("#task-month-day").value;
+  const monthDay = frequencyUnit === "months" && monthDayText !== "" ? Number(monthDayText) : undefined;
+  if (monthDay !== undefined && (!Number.isInteger(monthDay) || monthDay < 1 || monthDay > 31)) {
+      notify(t("Indiquez un jour du mois entre 1 et 31."));
+    return;
+  }
   const task = {
     id: editingId ?? crypto.randomUUID(), name, room, frequency, frequencyUnit,
     lastDone, durationMinutes, lastSkipped: previous?.lastSkipped ?? null,
+    ...(monthDay === undefined ? {} : { monthDay }),
   };
   if (save(core.saveTask(state, task))) {
     taskDialog.close();
