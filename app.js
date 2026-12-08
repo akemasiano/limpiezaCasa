@@ -56,6 +56,19 @@ function formatDate(date) {
   return dateFormatter.format(new Date(`${date}T12:00:00`));
 }
 
+function roomIcon(room) {
+  const name = room.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
+  if (/cocin|kitchen/.test(name)) return "🍴";
+  if (/ban|bano|bath|aseo|ducha/.test(name)) return "🛁";
+  if (/dorm|habit|bedroom|chambre/.test(name)) return "🛏️";
+  if (/salon|sala|living|estar/.test(name)) return "🛋️";
+  if (/lavander|buander|laundry/.test(name)) return "🧺";
+  if (/oficin|despacho|bureau|office/.test(name)) return "🖥️";
+  if (/suelo|sol|general|pasillo|entrada/.test(name)) return "🧹";
+  if (/terraza|jardin|balcon|patio/.test(name)) return "🪴";
+  return "🏠";
+}
+
 function storageError(error, message) {
   console.error(message, error);
   $("#storage-error").textContent = message;
@@ -519,7 +532,17 @@ function render() {
       .filter(([, roomTasks]) => roomTasks.length);
   for (const [room, roomTasks] of groupedTasks) {
     const group = makeElement("section", "task-room-group");
-    if (!roomFilter.value) group.append(makeElement("h3", "task-room-heading", room));
+    if (!roomFilter.value) {
+      const heading = makeElement("div", "task-room-heading");
+      const icon = makeElement("span", "task-room-icon", roomIcon(room));
+      icon.setAttribute("aria-hidden", "true");
+      const title = makeElement("div", "task-room-title");
+      title.append(makeElement("h3", "", room));
+      const roomMinutes = roomTasks.reduce((sum, { task }) => sum + task.durationMinutes, 0);
+      title.append(makeElement("p", "task-room-summary", t("{count} tâches · {minutes} min", { count: roomTasks.length, minutes: roomMinutes })));
+      heading.append(icon, title);
+      group.append(heading);
+    }
     const roomTaskList = makeElement("div", "room-task-list");
     for (const { task, due: taskDue, elapsed } of roomTasks) {
     const card = makeElement("article", "task-row");
@@ -532,7 +555,6 @@ function render() {
     meta.append(makeElement("span", "task-frequency", frequencyLabel(task)));
     meta.append(makeElement("span", "task-duration", t("Durée estimée : {count} min", { count: task.durationMinutes })));
     details.append(meta);
-    details.append(actionButton(t("Modifier"), "text-button task-edit", () => openTask(task), t("Modifier {name}, {room}", { name: task.name, room: task.room })));
     card.append(details);
     const controls = makeElement("div", "task-row-controls");
     const completedToday = task.lastDone === date;
@@ -554,7 +576,7 @@ function render() {
     }, t("Marquer comme fait : {name}, {room}", { name: task.name, room: task.room }));
     complete.disabled = away || completedToday;
     controls.append(complete);
-    if (taskDue) {
+    if (taskDue || !skipped) {
       const skip = actionButton(t("Ignorer cette fois"), "text-button skip-button", () => {
         const skipDate = core.today();
         const current = state.tasks.find((item) => item.id === task.id);
@@ -568,7 +590,7 @@ function render() {
           notify(t("{name} : occurrence ignorée. Le délai habituel redémarre aujourd’hui, sans enregistrer de ménage.", { name: task.name }));
         }
       }, t("Ignorer cette fois : {name}, {room}", { name: task.name, room: task.room }));
-      skip.disabled = away;
+      skip.disabled = away || !taskDue;
       controls.append(skip);
     } else if (skipped) {
       controls.append(actionButton(t("Rétablir cette occurrence"), "text-button skip-button", () => {
@@ -577,6 +599,7 @@ function render() {
         }
       }, t("Rétablir cette occurrence : {name}, {room}", { name: task.name, room: task.room })));
     }
+    controls.append(actionButton("✎", "task-edit", () => openTask(task), t("Modifier {name}, {room}", { name: task.name, room: task.room })));
     card.append(controls);
     roomTaskList.append(card);
     }

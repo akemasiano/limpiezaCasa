@@ -108,6 +108,7 @@
     "à faire": "pendientes",
     "à jour": "al día",
     "tâches au total": "tareas en total",
+    "{count} tâches · {minutes} min": "{count} tareas · {minutes} min",
     "Restantes aujourd’hui · toutes les pièces, indépendamment des filtres.": "Restantes hoy · todas las habitaciones, independientemente de los filtros.",
     "Mes tâches": "Mis tareas",
     "Filtrer par pièce": "Filtrar por habitación",
