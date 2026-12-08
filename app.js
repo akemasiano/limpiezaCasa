@@ -513,34 +513,28 @@ function render() {
   ).sort((a, b) => Number(b.due) - Number(a.due) || a.task.room.localeCompare(b.task.room, language) || a.task.name.localeCompare(b.task.name, language));
   const taskList = $("#task-list");
   taskList.replaceChildren();
-  for (const { task, due: taskDue, elapsed, remaining } of filtered) {
-    const card = makeElement("article", "task card");
-    const top = makeElement("div", "section-heading");
-    top.append(makeElement("span", "room-label", task.room));
-    top.append(actionButton(t("Modifier"), "text-button", () => openTask(task), t("Modifier {name}, {room}", { name: task.name, room: task.room })));
-    card.append(top, makeElement("h3", "", task.name));
+  const groupedTasks = roomFilter.value
+    ? [[roomFilter.value, filtered]]
+    : [...new Map(rooms.map((room) => [room, filtered.filter(({ task }) => task.room === room)])).entries()]
+      .filter(([, roomTasks]) => roomTasks.length);
+  for (const [room, roomTasks] of groupedTasks) {
+    const group = makeElement("section", "task-room-group");
+    if (!roomFilter.value) group.append(makeElement("h3", "task-room-heading", room));
+    const roomTaskList = makeElement("div", "room-task-list");
+    for (const { task, due: taskDue, elapsed } of roomTasks) {
+    const card = makeElement("article", "task-row");
     const skipped = task.lastSkipped && (task.lastDone === null || task.lastSkipped > task.lastDone);
     const badge = t(skipped && !taskDue ? "Occurrence ignorée" : elapsed === null ? "À commencer" : taskDue ? "À faire" : "À jour");
-    card.append(makeElement("span", `task-status ${taskDue ? "due" : "ok"}`, badge));
-    const lastDone = task.lastDone === null ? t("Pas encore effectuée") : t("Dernier ménage : {date}", { date: formatDate(task.lastDone) });
-    card.append(makeElement("p", "last-done", lastDone));
-    if (task.lastDone !== null) {
-      const completion = state.completions.find((entry) => entry.taskId === task.id && entry.date === task.lastDone);
-      card.append(makeElement("p", "hint", t("Réalisée par : {name}", { name: completion?.completedBy ?? t("Non renseigné") })));
-    }
-    card.append(makeElement("p", "task-duration", t("Durée estimée : {count} min", { count: task.durationMinutes })));
-    if (skipped) card.append(makeElement("p", "hint", t("Dernière occurrence ignorée : {date}", { date: formatDate(task.lastSkipped) })));
-    const frequency = frequencyLabel(task);
-    const schedule = elapsed === null ? frequency
-      : taskDue ? `${frequency} · ${t(elapsed > 1 ? "{count} jours de présence écoulés" : "{count} jour de présence écoulé", { count: elapsed })}`
-        : `${frequency} · ${t(remaining > 1 ? "dans {count} jours de présence" : "dans {count} jour de présence", { count: remaining })}`;
-    card.append(makeElement("p", "hint", schedule));
-    const progress = makeElement("div", "progress");
-    const fill = makeElement("span");
-    fill.style.width = `${elapsed === null ? 100 : Math.min(100, elapsed / core.intervalDays(task, date) * 100)}%`;
-    progress.append(fill);
-    progress.classList.toggle("due", taskDue);
-    card.append(progress);
+    const details = makeElement("div", "task-row-details");
+    details.append(makeElement("h4", "task-row-title", task.name));
+    const meta = makeElement("div", "task-row-meta");
+    meta.append(makeElement("span", `task-status ${taskDue ? "due" : "ok"}`, badge));
+    meta.append(makeElement("span", "task-frequency", frequencyLabel(task)));
+    meta.append(makeElement("span", "task-duration", t("Durée estimée : {count} min", { count: task.durationMinutes })));
+    details.append(meta);
+    details.append(actionButton(t("Modifier"), "text-button task-edit", () => openTask(task), t("Modifier {name}, {room}", { name: task.name, room: task.room })));
+    card.append(details);
+    const controls = makeElement("div", "task-row-controls");
     const completedToday = task.lastDone === date;
     const complete = actionButton(t(away ? "En pause pendant l’absence" : completedToday ? "Fait aujourd’hui ✓" : "C’est fait ✓"), "complete-button", () => {
       const completionDate = core.today();
@@ -559,7 +553,7 @@ function render() {
       }
     }, t("Marquer comme fait : {name}, {room}", { name: task.name, room: task.room }));
     complete.disabled = away || completedToday;
-    card.append(complete);
+    controls.append(complete);
     if (taskDue) {
       const skip = actionButton(t("Ignorer cette fois"), "text-button skip-button", () => {
         const skipDate = core.today();
@@ -575,15 +569,19 @@ function render() {
         }
       }, t("Ignorer cette fois : {name}, {room}", { name: task.name, room: task.room }));
       skip.disabled = away;
-      card.append(skip);
+      controls.append(skip);
     } else if (skipped) {
-      card.append(actionButton(t("Rétablir cette occurrence"), "text-button skip-button", () => {
+      controls.append(actionButton(t("Rétablir cette occurrence"), "text-button skip-button", () => {
         if (save({ ...state, tasks: state.tasks.map((item) => item.id === task.id ? { ...item, lastSkipped: null } : item) })) {
           notify(t("{name} : occurrence rétablie.", { name: task.name }));
         }
       }, t("Rétablir cette occurrence : {name}, {room}", { name: task.name, room: task.room })));
     }
-    taskList.append(card);
+    card.append(controls);
+    roomTaskList.append(card);
+    }
+    group.append(roomTaskList);
+    taskList.append(group);
   }
   $("#empty-state").hidden = filtered.length !== 0;
   $("#empty-title").textContent = t(state.tasks.length ? "Rien à afficher ici." : "Bienvenue chez vous.");
