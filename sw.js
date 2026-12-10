@@ -1,7 +1,7 @@
 "use strict";
 
 const CACHE_PREFIX = "hello-pwa-";
-const CACHE_NAME = `${CACHE_PREFIX}v26`;
+const CACHE_NAME = `${CACHE_PREFIX}v28`;
 const APP_FILES = [
   "./",
   "./index.html",

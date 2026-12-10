@@ -87,7 +87,7 @@ select { max-width: 100%; border: 1px solid #ded5e9; border-radius: 11px; backgr
 .task-row + .task-row { border-top: 1px solid #eee9f4; }
 .task-row-title { grid-area: title; justify-self: stretch; width: 100%; min-height: 0; padding: 0; border: 0; background: transparent; color: #292344; font-size: 15px; font-weight: 700; line-height: 1.35; text-align: left; overflow-wrap: anywhere; }
 .task-row-title:hover { color: #624b85; text-decoration: underline; text-underline-offset: 3px; }
-.task-row-info { grid-area: info; min-width: 0; padding: 7px 10px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.task-row-info { grid-area: info; justify-self: start; width: fit-content; max-width: 100%; min-width: 0; padding: 7px 10px; border-radius: 10px; font-size: 12px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .task-row-info.due { color: #88581a; background: #fff0dc; }
 .task-row-info.ok { color: #31624b; background: #e7f3ec; }
 .task-row .complete-button { grid-area: complete; min-height: 42px; margin: 0; padding: 8px 10px; white-space: normal; }

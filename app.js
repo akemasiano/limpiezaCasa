@@ -549,7 +549,6 @@ function render() {
     for (const { task, due: taskDue, elapsed } of roomTasks) {
     const card = makeElement("article", "task-row");
     const skipped = task.lastSkipped && (task.lastDone === null || task.lastSkipped > task.lastDone);
-    const badge = t(skipped && !taskDue ? "Occurrence ignorée" : elapsed === null ? "À commencer" : taskDue ? "À faire" : "À jour");
     const title = actionButton(task.name, "task-row-title", () => openTask(task), t("Modifier {name}, {room}", { name: task.name, room: task.room }));
     const completedToday = task.lastDone === date;
     const complete = actionButton(t(away ? "En pause pendant l’absence" : completedToday ? "Fait aujourd’hui ✓" : "C’est fait ✓"), "complete-button", () => {
@@ -570,7 +569,7 @@ function render() {
     }, t("Marquer comme fait : {name}, {room}", { name: task.name, room: task.room }));
     complete.disabled = away || completedToday;
     const info = makeElement("div", `task-row-info ${taskDue ? "due" : "ok"}`,
-      `${badge} · ${frequencyLabel(task)} · ${t("{count} min", { count: task.durationMinutes })}`);
+      `${frequencyLabel(task)} · ${t("{count} min", { count: task.durationMinutes })}`);
     let skipAction;
     if (taskDue || !skipped) {
       const skip = actionButton(t("Ignorer cette fois"), "text-button skip-button", () => {
