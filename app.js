@@ -550,12 +550,7 @@ function render() {
     const card = makeElement("article", "task-row");
     const skipped = task.lastSkipped && (task.lastDone === null || task.lastSkipped > task.lastDone);
     const badge = t(skipped && !taskDue ? "Occurrence ignorée" : elapsed === null ? "À commencer" : taskDue ? "À faire" : "À jour");
-    const details = makeElement("div", "task-row-details");
-    details.append(makeElement("h4", "task-row-title", task.name));
-    details.append(makeElement("span", `task-status ${taskDue ? "due" : "ok"}`, badge));
-    details.append(makeElement("p", "task-frequency-duration", `${frequencyLabel(task)} · ${t("{count} min", { count: task.durationMinutes })}`));
-    card.append(details);
-    const controls = makeElement("div", "task-row-controls");
+    const title = actionButton(task.name, "task-row-title", () => openTask(task), t("Modifier {name}, {room}", { name: task.name, room: task.room }));
     const completedToday = task.lastDone === date;
     const complete = actionButton(t(away ? "En pause pendant l’absence" : completedToday ? "Fait aujourd’hui ✓" : "C’est fait ✓"), "complete-button", () => {
       const completionDate = core.today();
@@ -574,8 +569,9 @@ function render() {
       }
     }, t("Marquer comme fait : {name}, {room}", { name: task.name, room: task.room }));
     complete.disabled = away || completedToday;
-    controls.append(actionButton("✎", "task-edit", () => openTask(task), t("Modifier {name}, {room}", { name: task.name, room: task.room })));
-    controls.append(complete);
+    const info = makeElement("div", `task-row-info ${taskDue ? "due" : "ok"}`,
+      `${badge} · ${frequencyLabel(task)} · ${t("{count} min", { count: task.durationMinutes })}`);
+    let skipAction;
     if (taskDue || !skipped) {
       const skip = actionButton(t("Ignorer cette fois"), "text-button skip-button", () => {
         const skipDate = core.today();
@@ -591,15 +587,16 @@ function render() {
         }
       }, t("Ignorer cette fois : {name}, {room}", { name: task.name, room: task.room }));
       skip.disabled = away || !taskDue;
-      controls.append(skip);
+      skipAction = skip;
     } else if (skipped) {
-      controls.append(actionButton(t("Rétablir cette occurrence"), "text-button skip-button", () => {
+      skipAction = actionButton(t("Rétablir cette occurrence"), "text-button skip-button", () => {
         if (save({ ...state, tasks: state.tasks.map((item) => item.id === task.id ? { ...item, lastSkipped: null } : item) })) {
           notify(t("{name} : occurrence rétablie.", { name: task.name }));
         }
-      }, t("Rétablir cette occurrence : {name}, {room}", { name: task.name, room: task.room })));
+      }, t("Rétablir cette occurrence : {name}, {room}", { name: task.name, room: task.room }));
     }
-    card.append(controls);
+    card.append(title, complete, info);
+    if (skipAction) card.append(skipAction);
     roomTaskList.append(card);
     }
     group.append(roomTaskList);
